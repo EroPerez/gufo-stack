@@ -21,7 +21,7 @@ controla todo.
 
 ## Cómo se eligen los puertos
 
-Los asigna el script, no hay que indicarlos:
+Los asigna el stack, no hay que indicarlos:
 
 | Puerto | Quién lo usa |
 |---|---|
@@ -30,9 +30,9 @@ Los asigna el script, no hay que indicarlos:
 | 8080 | modelo principal: el **primero** que eliges en `up`, o el de `use` |
 | 8081, 8082… | los demás modelos, en el **orden** en que los eliges en `up` o los añades con `add` |
 
-Ejemplo: `./stack up qwen27-q4 qwen4-35b-a3b-q4` deja Qwen3.8 en 8080 y Qwen4 en 8081.
+Ejemplo: `gufo-stack up qwen27-q4 qwen4-35b-a3b-q4` deja Qwen3.8 en 8080 y Qwen4 en 8081.
 Al quitar una instancia, las siguientes bajan de puerto. No se comprueba si el puerto está
-ocupado por otro programa. `./stack ps` muestra la asignación actual.
+ocupado por otro programa. `gufo-stack ps` muestra la asignación actual.
 
 A través de LiteLLM (4000) no importa el puerto: se pide el modelo por nombre, `gufo/<id>`.
 
@@ -45,17 +45,17 @@ En `~/.zshrc`:
 
 Abre una terminal zsh nueva (o ejecuta `source ~/.zshrc` estando en zsh). Entonces
 `gufo-stack <Tab>` propone los comandos, y `gufo-stack use <Tab>`, `add`, `remove`, `logs`…
-proponen los modelos. En los ejemplos de abajo, `./stack` (el script bash de
-referencia) y `gufo-stack` (el binario) son equivalentes.
+proponen los modelos. En los ejemplos de abajo, `gufo-stack` es el binario
+compilado; el script bash de referencia queda como `stack` (mismo comportamiento).
 
 ## Empezar
 
     cd ~/gufo/stack
-    ./stack up          # lista los modelos instalados y eliges cuales levantar
-    ./stack up all      # todos, sin preguntar
-    ./stack up qwen4-35b-a3b-q4 qwen27-q4   # esos; el primero es el principal
-    ./stack status      # qué está corriendo
-    ./stack down        # detener todo (los datos se conservan)
+    gufo-stack up          # lista los modelos instalados y eliges cuales levantar
+    gufo-stack up all      # todos, sin preguntar
+    gufo-stack up qwen4-35b-a3b-q4 qwen27-q4   # esos; el primero es el principal
+    gufo-stack status      # qué está corriendo
+    gufo-stack down        # detener todo (los datos se conservan)
 
 En el menú, escribe los números separados por espacio (el primero es el principal),
 `a` para todos o Enter para cancelar. Los que no elijas se detienen. Si no hay ningún
@@ -63,17 +63,17 @@ modelo instalado, te indica cómo descargar uno. Con `autostart`, al iniciar ses
 levanta la última selección sin preguntar.
 
 La primera cuenta que se crea en el chat es la administradora.
-El usuario y las claves de LiteLLM se ven con `./stack keys`.
+El usuario y las claves de LiteLLM se ven con `gufo-stack keys`.
 
-Tras reiniciar el PC hay que ejecutar `./stack up`, salvo que actives
-`./stack autostart on` (arranca al iniciar sesión).
+Tras reiniciar el PC hay que ejecutar `gufo-stack up`, salvo que actives
+`gufo-stack autostart on` (arranca al iniciar sesión).
 
 ## Modelos
 
-    ./stack models              # listar (--registry incluye extensiones)
-    ./stack install <id>        # descargar
-    ./stack use <id>            # cambiar el modelo principal
-    ./stack rm <id>             # borrar del disco
+    gufo-stack models              # listar (--registry incluye extensiones)
+    gufo-stack install <id>        # descargar
+    gufo-stack use <id>            # cambiar el modelo principal
+    gufo-stack rm <id>             # borrar del disco
 
 En LiteLLM y en el chat cada modelo levantado se llama `gufo/<id>`, por ejemplo
 `gufo/qwen27-q4`; `up` los registra y lo confirma. El chat se conecta solo a LiteLLM.
@@ -125,9 +125,9 @@ Sampling recomendado por el autor del modelo: con thinking (`reasoning_effort`
 
 ### Varios modelos a la vez
 
-    ./stack add <id> [contexto]   # otra instancia de Gufo con ese modelo
-    ./stack remove <id>           # detenerla
-    ./stack ps                    # modelos elegidos, estado, contexto y puerto
+    gufo-stack add <id> [contexto]   # otra instancia de Gufo con ese modelo
+    gufo-stack remove <id>           # detenerla
+    gufo-stack ps                    # modelos elegidos, estado, contexto y puerto
 
 Ver [Cómo se eligen los puertos](#cómo-se-eligen-los-puertos).
 
@@ -151,9 +151,9 @@ Con Qwen4 a 1m, puede que no quepa un segundo modelo.
 
 Sin menú:
 
-    ./stack up qwen4-35b-a3b-q4:128k qwen27-q4:32k   # uno por modelo
-    ./stack up -c 64k all                            # el mismo para todos
-    ./stack add qwen27-q4 32k
+    gufo-stack up qwen4-35b-a3b-q4:128k qwen27-q4:32k   # uno por modelo
+    gufo-stack up -c 64k all                            # el mismo para todos
+    gufo-stack add qwen27-q4 32k
 
 El contexto se recuerda por modelo (archivo `contexts`). No se ha probado una
 conversación que llene 256k ni 1m.
@@ -167,9 +167,9 @@ baja ese valor o las conversaciones largas fallarán.
 
 ## Compartir por Cloudflare
 
-    ./stack share         # publica el chat
-    ./stack share api     # publica LiteLLM (API y panel /ui)
-    ./stack unshare       # cortar el acceso público
+    gufo-stack share         # publica el chat
+    gufo-stack share api     # publica LiteLLM (API y panel /ui)
+    gufo-stack unshare       # cortar el acceso público
 
 - Cada `share` crea una dirección temporal `*.trycloudflare.com`.
 - Hay **un solo túnel**: `share api` sustituye al del chat, y viceversa.
@@ -183,8 +183,8 @@ y configura allí el destino `http://stack-webui:8080` (chat) o `http://stack-li
 
 ## Problemas
 
-    ./stack logs gufo              # también: litellm, webui, db, tunnel
-    ./stack logs gufo-qwen27-q4    # una instancia adicional
+    gufo-stack logs gufo              # también: litellm, webui, db, tunnel
+    gufo-stack logs gufo-qwen27-q4    # una instancia adicional
 
 - *Puerto 8080 ocupado:* no ejecutes a mano `podman run … gufo serve` con el stack arrancado.
 - *Un modelo no carga:* `use` vuelve al anterior y `add` retira la instancia nueva.

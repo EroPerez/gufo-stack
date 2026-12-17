@@ -30,9 +30,9 @@ The stack assigns them; you never pass them:
 | 8080 | main model: the **first** one you pick in `up`, or the one set with `use` |
 | 8081, 8082… | the other models, in the **order** you pick them in `up` or add them with `add` |
 
-Example: `./stack up qwen27-q4 qwen4-35b-a3b-q4` puts Qwen3.8 on 8080 and Qwen4 on 8081.
+Example: `gufo-stack up qwen27-q4 qwen4-35b-a3b-q4` puts Qwen3.8 on 8080 and Qwen4 on 8081.
 When you remove an instance, the rest move down a port. Port occupancy by other
-programs is not checked. `./stack ps` shows the current assignment.
+programs is not checked. `gufo-stack ps` shows the current assignment.
 
 Through LiteLLM (4000) the port does not matter: you request the model by name, `gufo/<id>`.
 
@@ -45,17 +45,17 @@ In `~/.zshrc`:
 
 Open a new zsh terminal (or run `source ~/.zshrc` while in zsh). Then
 `gufo-stack <Tab>` suggests commands, and `gufo-stack use <Tab>`, `add`, `remove`, `logs`…
-suggest models. In the examples below, `./stack` (the bash reference script) and
-`gufo-stack` (the binary) are equivalent.
+suggest models. In the examples below, `gufo-stack` is the compiled binary; the
+bash reference script remains as `stack` (same behavior).
 
 ## Getting started
 
     cd ~/gufo/stack
-    ./stack up          # lists installed models; pick which ones to start
-    ./stack up all      # all of them, no questions
-    ./stack up qwen4-35b-a3b-q4 qwen27-q4   # those; the first one is the main model
-    ./stack status      # what is running
-    ./stack down        # stop everything (data is kept)
+    gufo-stack up          # lists installed models; pick which ones to start
+    gufo-stack up all      # all of them, no questions
+    gufo-stack up qwen4-35b-a3b-q4 qwen27-q4   # those; the first one is the main model
+    gufo-stack status      # what is running
+    gufo-stack down        # stop everything (data is kept)
 
 In the menu, type the numbers separated by spaces (the first one is the main
 model), `a` for all, or Enter to cancel. The ones you do not pick are stopped.
@@ -63,17 +63,17 @@ If no model is installed, it tells you how to download one. With `autostart`,
 the last selection starts at login without asking.
 
 The first account created in the chat becomes the admin.
-The LiteLLM username and keys are shown with `./stack keys`.
+The LiteLLM username and keys are shown with `gufo-stack keys`.
 
-After rebooting the PC you must run `./stack up`, unless you enable
-`./stack autostart on` (starts at login).
+After rebooting the PC you must run `gufo-stack up`, unless you enable
+`gufo-stack autostart on` (starts at login).
 
 ## Models
 
-    ./stack models              # list (--registry includes extensions)
-    ./stack install <id>        # download
-    ./stack use <id>            # change the main model
-    ./stack rm <id>             # delete from disk
+    gufo-stack models              # list (--registry includes extensions)
+    gufo-stack install <id>        # download
+    gufo-stack use <id>            # change the main model
+    gufo-stack rm <id>             # delete from disk
 
 In LiteLLM and in the chat, every started model is called `gufo/<id>`, for
 example `gufo/qwen27-q4`; `up` registers them and confirms it. The chat connects
@@ -126,9 +126,9 @@ Sampling recommended by the model author: with thinking (`reasoning_effort`
 
 ### Several models at once
 
-    ./stack add <id> [context]   # another Gufo instance with that model
-    ./stack remove <id>          # stop it
-    ./stack ps                   # picked models, status, context and port
+    gufo-stack add <id> [context]   # another Gufo instance with that model
+    gufo-stack remove <id>          # stop it
+    gufo-stack ps                   # picked models, status, context and port
 
 See [How ports are assigned](#how-ports-are-assigned).
 
@@ -153,9 +153,9 @@ With Qwen4 at 1m, a second model may not fit.
 
 Without the menu:
 
-    ./stack up qwen4-35b-a3b-q4:128k qwen27-q4:32k   # one per model
-    ./stack up -c 64k all                            # the same for all
-    ./stack add qwen27-q4 32k
+    gufo-stack up qwen4-35b-a3b-q4:128k qwen27-q4:32k   # one per model
+    gufo-stack up -c 64k all                            # the same for all
+    gufo-stack add qwen27-q4 32k
 
 The context is remembered per model (the `contexts` file). A conversation that
 fills 256k or 1m has not been tested.
@@ -169,9 +169,9 @@ value or long conversations will fail.
 
 ## Sharing over Cloudflare
 
-    ./stack share         # publish the chat
-    ./stack share api     # publish LiteLLM (API and /ui dashboard)
-    ./stack unshare       # cut public access
+    gufo-stack share         # publish the chat
+    gufo-stack share api     # publish LiteLLM (API and /ui dashboard)
+    gufo-stack unshare       # cut public access
 
 - Each `share` creates a temporary `*.trycloudflare.com` address.
 - There is **a single tunnel**: `share api` replaces the chat one, and vice versa.
@@ -186,8 +186,8 @@ Own domain: create a tunnel in Cloudflare, put its token in `TUNNEL_TOKEN=` in
 
 ## Troubleshooting
 
-    ./stack logs gufo              # also: litellm, webui, db, tunnel
-    ./stack logs gufo-qwen27-q4    # an extra instance
+    gufo-stack logs gufo              # also: litellm, webui, db, tunnel
+    gufo-stack logs gufo-qwen27-q4    # an extra instance
 
 - *Port 8080 busy:* do not run `podman run … gufo serve` by hand while the stack is up.
 - *A model does not load:* `use` falls back to the previous one and `add` removes the new instance.
