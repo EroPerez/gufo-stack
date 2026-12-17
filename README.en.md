@@ -1,0 +1,256 @@
+# Local AI stack
+
+[Español](README.md)
+
+Gufo (engine, GPU) → LiteLLM (API and keys) → Open WebUI (chat). Cloudflare for sharing.
+
+Runs on Podman (per-user Quadlet services) on an AMD Strix Halo PC.
+`gufo-stack.exe` (a C port of `stack`, a single file built with
+[Cosmopolitan](https://github.com/jart/cosmopolitan)) generates the configuration
+and drives everything.
+
+## Addresses (this PC only)
+
+| What | Where |
+|---|---|
+| Chat | http://127.0.0.1:3000 |
+| LiteLLM dashboard | http://127.0.0.1:4000/ui |
+| Keyed API (LiteLLM, models `gufo/<id>`) | http://127.0.0.1:4000/v1 |
+| Main model, no key (Gufo) | http://127.0.0.1:8080/v1 |
+| Extra models, no key | ports 8081, 8082… |
+
+## How ports are assigned
+
+The stack assigns them; you never pass them:
+
+| Port | Used by |
+|---|---|
+| 3000 | chat (fixed) |
+| 4000 | LiteLLM (fixed) |
+| 8080 | main model: the **first** one you pick in `up`, or the one set with `use` |
+| 8081, 8082… | the other models, in the **order** you pick them in `up` or add them with `add` |
+
+Example: `./stack up qwen27-q4 qwen4-35b-a3b-q4` puts Qwen3.8 on 8080 and Qwen4 on 8081.
+When you remove an instance, the rest move down a port. Port occupancy by other
+programs is not checked. `./stack ps` shows the current assignment.
+
+Through LiteLLM (4000) the port does not matter: you request the model by name, `gufo/<id>`.
+
+## Alias and completion (zsh)
+
+In `~/.zshrc`:
+
+    alias gufo-stack="$HOME/gufo/stack/gufo-stack.exe"
+    source "$HOME/gufo/stack/completion.zsh"
+
+Open a new zsh terminal (or run `source ~/.zshrc` while in zsh). Then
+`gufo-stack <Tab>` suggests commands, and `gufo-stack use <Tab>`, `add`, `remove`, `logs`…
+suggest models. In the examples below, `./stack` (the bash reference script) and
+`gufo-stack` (the binary) are equivalent.
+
+## Getting started
+
+    cd ~/gufo/stack
+    ./stack up          # lists installed models; pick which ones to start
+    ./stack up all      # all of them, no questions
+    ./stack up qwen4-35b-a3b-q4 qwen27-q4   # those; the first one is the main model
+    ./stack status      # what is running
+    ./stack down        # stop everything (data is kept)
+
+In the menu, type the numbers separated by spaces (the first one is the main
+model), `a` for all, or Enter to cancel. The ones you do not pick are stopped.
+If no model is installed, it tells you how to download one. With `autostart`,
+the last selection starts at login without asking.
+
+The first account created in the chat becomes the admin.
+The LiteLLM username and keys are shown with `./stack keys`.
+
+After rebooting the PC you must run `./stack up`, unless you enable
+`./stack autostart on` (starts at login).
+
+## Models
+
+    ./stack models              # list (--registry includes extensions)
+    ./stack install <id>        # download
+    ./stack use <id>            # change the main model
+    ./stack rm <id>             # delete from disk
+
+In LiteLLM and in the chat, every started model is called `gufo/<id>`, for
+example `gufo/qwen27-q4`; `up` registers them and confirms it. The chat connects
+to LiteLLM by itself. The shortcut to the main model (port 8080) also accepts
+`local`, which is what OpenCode uses. The stack serves **text models** only:
+voice, image, embeddings and reranking appear in the list but do not work with
+`use` or `add`.
+
+Guidance for 96 GB of GPU memory:
+
+| Model | Download | Note |
+|---|---|---|
+| `qwen4-35b-a3b-q4` | 37 GB | tested |
+| `qwen27-q4` | 20 GB | tested |
+| `qwen27-q8`, `qwen4-35b-a3b-q8`, `inkling-2-mini` | 34, 63, 19 GB | untested |
+| `flash-next-q4`, `deepseek41`, `minimax-h3` | over 100 GB | do not fit entirely in the GPU |
+
+### Custom models (not installed with `stack install`)
+
+Any GGUF can be used even if Gufo does not register it: create a folder in
+`~/gufo/models/<id>/`, copy the weight `.gguf` there (if it is split into
+several parts, copy all of them; no dflash or mmproj) and use `stack use <id>`
+or `stack add <id>` like any other. `stack models` lists them separately and
+`stack rm <id>` deletes the folder.
+
+Installed this way:
+
+| Model | Origin | Note |
+|---|---|---|
+| `fable5-coder-q6` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q6_K (2 parts, 48 GiB) | Qwen4-35B-A3B finetune for code and tool-calling, text only. Shares the DFlash2 drafter of `qwen4-35b-a3b-q4` (symbolic link) |
+| `fable5-coder-q4` | same repo, Q4_K_M (34 GiB) | **Does not load in Gufo**: that repo's converter emits 4D tensors and quantizations the loader rejects (Q4_K on `token_embd`, Q5_0 on `per_layer`). Only Q6_K/Q8_0 work. Fine for llama.cpp/Ollama |
+
+<details>
+<summary>Why fable5 needs Q6_K and a header patch</summary>
+
+Gufo's loader (`qwen4exp_model`) requires `ndim==2` on `token_embd.weight`
+and specific types per tensor (Unsloth style). Every GGUF in that repo ships
+all 912 tensors in 4D (`cols, rows, 1, 1`) and, depending on the quantization,
+with types the loader rejects. For `fable5-coder-q6` only the header was
+patched (strip the trailing ones and shift the offsets; the data is not
+touched) with `tools/gguf_fix_dims.py`; the original header is kept in
+`*.gguf.hdr.bak` next to each part. If Gufo relaxes that validation in the
+future, revert by copying the `.hdr.bak` over the file.
+
+</details>
+
+Sampling recommended by the model author: with thinking (`reasoning_effort`
+`high`/`xhigh`), `temperature=1.0, top_p=0.95, top_k=20`; without thinking
+(`off`), `temperature=0.7, top_p=0.80, top_k=20, presence_penalty=1.5`.
+
+### Several models at once
+
+    ./stack add <id> [context]   # another Gufo instance with that model
+    ./stack remove <id>          # stop it
+    ./stack ps                   # picked models, status, context and port
+
+See [How ports are assigned](#how-ports-are-assigned).
+
+- Qwen4 35B + Qwen3.8 27B use about 69 of 96 GB right after loading, and grow
+  with long conversations. A third one would have to be small.
+- With several instances, each one's RAM cache is limited to 4 GB
+  (`CACHE_RAM_BYTES` variable).
+
+### Context
+
+When using the `up` menu, it asks for the context of each picked model. Enter
+keeps the previous one (256k the first time). It accepts `32k`, `128k`, `1m` or
+a token count (maximum `1m`).
+
+| Model | Maximum |
+|---|---|
+| `qwen4-35b-a3b-q4` | 1m (loaded; reserves about 23 GB for the context) |
+| `qwen27-q4` | 256k (beyond that, Gufo does not load it) |
+| others | untested |
+
+With Qwen4 at 1m, a second model may not fit.
+
+Without the menu:
+
+    ./stack up qwen4-35b-a3b-q4:128k qwen27-q4:32k   # one per model
+    ./stack up -c 64k all                            # the same for all
+    ./stack add qwen27-q4 32k
+
+The context is remembered per model (the `contexts` file). A conversation that
+fills 256k or 1m has not been tested.
+
+## OpenCode
+
+Configured in `~/.config/opencode/opencode.jsonc` to use the main model
+directly on port 8080 (previous copy: `opencode.jsonc.bak`). OpenCode has
+`limit.context` at 262144. If you start the main model with less, lower that
+value or long conversations will fail.
+
+## Sharing over Cloudflare
+
+    ./stack share         # publish the chat
+    ./stack share api     # publish LiteLLM (API and /ui dashboard)
+    ./stack unshare       # cut public access
+
+- Each `share` creates a temporary `*.trycloudflare.com` address.
+- There is **a single tunnel**: `share api` replaces the chat one, and vice versa.
+- Before publishing, create your admin account in the chat.
+- Chat sign-up is closed: other accounts are created from the admin panel.
+- On the API, do not share the master key: create one key per person or
+  application in the dashboard (*Virtual Keys*).
+
+Own domain: create a tunnel in Cloudflare, put its token in `TUNNEL_TOKEN=` in
+`.env` and configure the destination `http://stack-webui:8080` (chat) or
+`http://stack-litellm:4000` (API) there.
+
+## Troubleshooting
+
+    ./stack logs gufo              # also: litellm, webui, db, tunnel
+    ./stack logs gufo-qwen27-q4    # an extra instance
+
+- *Port 8080 busy:* do not run `podman run … gufo serve` by hand while the stack is up.
+- *A model does not load:* `use` falls back to the previous one and `add` removes the new instance.
+- *Gufo does not see the GPU:* `sudo setsebool -P container_use_devices true` lets
+  containers use devices (affects **all** containers on the PC).
+
+## Tested on
+
+Tests done on December 16 and 17, 2026.
+
+| Component | Version or data |
+|---|---|
+| System | Fedora Linux 45 (Workstation), kernel 7.3.9-300.fc45.x86_64 |
+| CPU / GPU | AMD Ryzen AI Max+ 395, Radeon 8060S (gfx1151) |
+| Memory | 96 GB assigned to the GPU in BIOS; about 31 GB for the system |
+| Podman | 6.2.1 (rootless, `crun`) |
+| Gufo | 0.42.0 (container image, ROCm 10.1.0) |
+| Other | zsh 5.9.2, OpenCode 2.5.1, linux-firmware 20261124 |
+| SELinux | Enforcing, `container_use_devices` enabled |
+
+### System settings that were changed
+
+- User in the `video` and `render` groups (already was).
+- Locked memory unlimited, in `/etc/systemd/system/user@.service.d/memlock.conf`
+  and `/etc/security/limits.d/90-gufo.conf`. The stack started without needing a reboot.
+- `container_use_devices` was enabled, although `gufo diagnose` already saw the
+  GPU without it. The stack has not been tested with that setting disabled.
+
+`gufo diagnose` rated the machine as compatible, with two warnings: low GTT
+limit (not changed) and NPU not accessible (not used).
+
+### Results
+
+| Test | Result |
+|---|---|
+| Qwen3.8 27B without acceleration | 12.3 tokens/s |
+| Qwen3.8 27B with DFlash2 | 34 to 42 tokens/s |
+| Qwen4 35B with DFlash2 | about 92 tokens/s |
+| Both at once, one request each | about 58 (Qwen4) and 24 (Qwen3.8) tokens/s |
+| LiteLLM API without key | rejected (401) |
+| Cloudflare, chat and API | reachable from the public address |
+| Context 256k | both models loaded |
+| Context 1m | Qwen4 loads; Qwen3.8 does not |
+
+These are one-off tests with different questions, not a benchmark: they serve
+as guidance.
+
+**Not tested:** boot after PC restart, `autostart`, tunnel with own domain,
+image sending, OpenCode tools and conversations that fill the context.
+
+## Files
+
+| Path | Contents |
+|---|---|
+| `stack` | the script (bash; reference version) |
+| `gufo-stack.exe` | the same stack as a single file, compiled with [Cosmopolitan](https://github.com/jart/cosmopolitan): runs on Linux, Windows and macOS without dependencies. The zsh alias `gufo-stack` points here |
+| `gufo-stack.c` | source of `gufo-stack.exe`. Rebuild: `cosmocc -O2 -o gufo-stack.exe gufo-stack.c` (toolchain at <https://github.com/jart/cosmopolitan/releases>) |
+| `tools/gguf_fix_dims.py` | patches the header of GGUF files with 4D tensors (see [custom models](#custom-models-not-installed-with-stack-install)) |
+| `completion.zsh` | zsh completion |
+| `contexts` | context remembered per model |
+| `.env` | **secrets**: do not share |
+| `db.env`, `litellm.env`, `webui.env`, `litellm.yaml` | regenerate themselves; do not edit |
+| `model`, `extra` | main model and extra instances |
+| `~/.config/containers/systemd/stack*` | generated services |
+| `~/gufo/models` | downloaded models |
+| `stack-db`, `stack-webui` volumes | LiteLLM and chat data |

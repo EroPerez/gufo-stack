@@ -438,11 +438,12 @@ static int is_gufo_model(const char *m) { /* ¿gufo lo registra en installed.jso
 
 /* busca un .gguf en el directorio del modelo; mode:
  * 0 = pesos (cualquier .gguf sin dflash ni mmproj), 1 = dflash2, 2 = mmproj.
+ * Con archivos divididos (-00001-of-) prefiere la primera parte.
  * Devuelve el basename o NULL. */
 static char *find_gguf(const char *dir, int mode) {
   DIR *d = opendir(dir);
   struct dirent *e;
-  char *found = NULL;
+  char *found = NULL, *first_part = NULL;
   if (!d) return NULL;
   while ((e = readdir(d)) != NULL) {
     const char *name = e->d_name;
@@ -450,15 +451,19 @@ static char *find_gguf(const char *dir, int mode) {
     if (l < 5 || strcasecmp(name + l - 5, ".gguf") != 0) continue;
     if (mode == 0) {
       if (hassubstr_ci(name, "dflash") || hassubstr_ci(name, "mmproj")) continue;
+      if (hassubstr_ci(name, "00001-of")) {
+        first_part = xstrdup(name);
+        break; /* la primera parte gana siempre */
+      }
     } else if (mode == 1) {
       if (!hassubstr_ci(name, "dflash2")) continue;
     } else {
       if (!hassubstr_ci(name, "mmproj")) continue;
     }
-    found = xstrdup(name);
-    break;
+    if (!found) found = xstrdup(name);
   }
   closedir(d);
+  if (mode == 0 && first_part) { free(found); return first_part; }
   return found;
 }
 
@@ -1379,7 +1384,14 @@ static void cmd_models_custom(void);
 static void cmd_models(int argc, char **argv);
 
 static void cmd_models(int argc, char **argv) {
-  int rc = gufo_cli(argc, argv);
+  /* como el script: gufo model list [args...] */
+  char **args = calloc((size_t)argc + 3, sizeof *args);
+  int i, rc;
+  args[0] = (char *)"model";
+  args[1] = (char *)"list";
+  for (i = 0; i < argc; i++) args[i + 2] = argv[i];
+  rc = gufo_cli(argc + 2, args);
+  free(args);
   if (rc != 0) exit(rc);
   cmd_models_custom();
 }

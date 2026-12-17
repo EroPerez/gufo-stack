@@ -1,9 +1,13 @@
 # Stack local de IA
 
+[English](README.en.md)
+
 Gufo (motor, GPU) → LiteLLM (API y claves) → Open WebUI (chat). Cloudflare para compartir.
 
 Funciona con Podman (servicios Quadlet de tu usuario) en un PC con AMD Strix Halo.
-El script `stack` genera la configuración y controla todo.
+`gufo-stack.exe` (puerto compilado a C de `stack`, un solo archivo con
+[Cosmopolitan](https://github.com/jart/cosmopolitan)) genera la configuración y
+controla todo.
 
 ## Direcciones (solo este PC)
 
@@ -36,12 +40,13 @@ A través de LiteLLM (4000) no importa el puerto: se pide el modelo por nombre, 
 
 En `~/.zshrc`:
 
-    alias gufo-stack="$HOME/gufo/stack/stack"
+    alias gufo-stack="$HOME/gufo/stack/gufo-stack.exe"
     source "$HOME/gufo/stack/completion.zsh"
 
 Abre una terminal zsh nueva (o ejecuta `source ~/.zshrc` estando en zsh). Entonces
 `gufo-stack <Tab>` propone los comandos, y `gufo-stack use <Tab>`, `add`, `remove`, `logs`…
-proponen los modelos. En los ejemplos de abajo, `./stack` y `gufo-stack` son lo mismo.
+proponen los modelos. En los ejemplos de abajo, `./stack` (el script bash de
+referencia) y `gufo-stack` (el binario) son equivalentes.
 
 ## Empezar
 
@@ -88,15 +93,31 @@ Orientación para 96 GB de memoria de GPU:
 ### Modelos propios (no vienen de `stack install`)
 
 Cualquier GGUF se puede usar aunque Gufo no lo registre: créate una carpeta en
-`~/gufo/models/<id>/`, copia ahí el `.gguf` de pesos (uno solo, sin dflash ni
-mmproj) y usa `stack use <id>` o `stack add <id>` como con cualquier otro.
-`stack models` los lista aparte y `stack rm <id>` borra la carpeta.
+`~/gufo/models/<id>/`, copia ahí el `.gguf` de pesos (si viene dividido en
+varias partes, cópialas todas; sin dflash ni mmproj) y usa `stack use <id>` o
+`stack add <id>` como con cualquier otro. `stack models` los lista aparte y
+`stack rm <id>` borra la carpeta.
 
 Instalado así:
 
 | Modelo | Origen | Nota |
 |---|---|---|
-| `fable5-coder-q4` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q4_K_M (34 GiB) | Finetune de Qwen4-35B-A3B para código y tool-calling, solo texto. Comparte el drafter DFlash2 de `qwen4-35b-a3b-q4` (enlace simbólico) |
+| `fable5-coder-q6` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q6_K (2 partes, 48 GiB) | Finetune de Qwen4-35B-A3B para código y tool-calling, solo texto. Comparte el drafter DFlash2 de `qwen4-35b-a3b-q4` (enlace simbólico) |
+| `fable5-coder-q4` | ídem, Q4_K_M (34 GiB) | **No carga en Gufo**: el conversor de ese repo emite tensores 4D y cuantizaciones que el loader rechaza (Q4_K en `token_embd`, Q5_0 en `per_layer`). Solo Q6_K/Q8_0 funcionan. Sirve para llama.cpp/Ollama |
+
+<details>
+<summary>Por qué fable5 necesita Q6_K y un parche de cabecera</summary>
+
+El cargador de Gufo (`qwen4exp_model`) exige `ndim==2` en `token_embd.weight`
+y tipos concretos por tensor (estilo Unsloth). Todos los GGUF de ese repo
+salen con los 912 tensores en 4D (`cols, rows, 1, 1`) y, según la cuantización,
+con tipos que el loader rechaza. Para `fable5-coder-q6` se parcheo solo la
+cabecera (quitar los unos finales y desplazar los offsets; los datos no se
+tocan) con `tools/gguf_fix_dims.py`; la cabecera original queda en
+`*.gguf.hdr.bak` de cada parte. Si Gufo relaja esa validación en el futuro,
+se revierte copiando el `.hdr.bak` sobre el archivo.
+
+</details>
 
 Sampling recomendado por el autor del modelo: con thinking (`reasoning_effort`
 `high`/`xhigh`), `temperature=1.0, top_p=0.95, top_k=20`; sin thinking (`off`),
@@ -220,6 +241,7 @@ envío de imágenes, herramientas de OpenCode y conversaciones que llenen el con
 | `stack` | el script (bash; versión de referencia) |
 | `gufo-stack.exe` | el mismo stack en un solo archivo, compilado con [Cosmopolitan](https://github.com/jart/cosmopolitan): corre en Linux, Windows y macOS sin dependencias. El alias `gufo-stack` de zsh apunta aquí |
 | `gufo-stack.c` | fuente de `gufo-stack.exe`. Recompilar: `cosmocc -O2 -o gufo-stack.exe gufo-stack.c` (toolchain en <https://github.com/jart/cosmopolitan/releases>) |
+| `tools/gguf_fix_dims.py` | parchea la cabecera de GGUF con tensores 4D (ver [modelos propios](#modelos-propios-no-vienen-de-stack-install)) |
 | `completion.zsh` | autocompletado de zsh |
 | `contexts` | contexto recordado de cada modelo |
 | `.env` | **secretos**: no lo compartas |
