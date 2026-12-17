@@ -1,0 +1,10 @@
+# Secretos: nunca al repositorio
+.env
+*.env
+# Generados por ./stack o propios de este PC
+litellm.yaml
+model
+extra
+extra.tmp
+autostart
+*.bak

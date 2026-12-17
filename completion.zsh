@@ -1,0 +1,48 @@
+# Autocompletado de zsh para gufo-stack
+[ -n "${ZSH_VERSION:-}" ] || return 0
+_gufo_stack() {
+  local dir="$HOME/gufo/stack" models="${GUFO_MODELS:-$HOME/gufo/models}"
+  local -a cmds installed extra
+  installed=( $models/*(N/:t) )
+  installed=( ${installed:#(blobs|downloads|embeddinggemma*|qwen3-asr|qwen3-tts|qwen3-reranker*|qwen-image*|minimax-h3)} )
+  [[ -f $dir/extra ]] && extra=( ${(f)"$(awk 'NF{print $1}' $dir/extra)"} )
+
+  if (( CURRENT == 2 )); then
+    cmds=(
+      'up:elegir y levantar modelos'
+      'down:detener todo'
+      'status:ver contenedores y modelos'
+      'ps:modelos levantados y puertos'
+      'logs:ver registros'
+      'models:listar modelos'
+      'install:descargar un modelo'
+      'use:cambiar el modelo principal'
+      'add:levantar otro modelo a la vez'
+      'remove:detener una instancia adicional'
+      'rm:borrar un modelo del disco'
+      'share:publicar por Cloudflare'
+      'unshare:cortar el acceso publico'
+      'keys:ver usuario y claves de LiteLLM'
+      'autostart:arrancar al iniciar sesion'
+      'help:ayuda'
+    )
+    _describe 'comando' cmds
+    return
+  fi
+
+  case $words[2] in
+    up)      compadd -- ${installed:|words}
+             (( CURRENT == 3 )) && compadd -- all ;;
+    use|add) (( CURRENT == 3 )) && compadd -- $installed ;;
+    rm)      (( CURRENT == 3 )) && compadd -- $installed ;;
+    remove)  (( CURRENT == 3 )) && compadd -- $extra ;;
+    install) (( CURRENT == 3 )) && compadd -- qwen27-q4 qwen27-q8 qwen4-35b-a3b-q4 qwen4-35b-a3b-q8 \
+               inkling-2-mini flash-next-q4 deepseek41 ;;
+    share)   (( CURRENT == 3 )) && compadd -- api ;;
+    autostart) (( CURRENT == 3 )) && compadd -- on off ;;
+    logs)    (( CURRENT == 3 )) && compadd -- gufo litellm webui db tunnel gufo-${^extra//[^A-Za-z0-9]/-} ;;
+    models)  compadd -- --registry ;;
+  esac
+}
+(( $+functions[compdef] )) || { autoload -Uz compinit && compinit }
+compdef _gufo_stack gufo-stack "$HOME/gufo/stack/stack"

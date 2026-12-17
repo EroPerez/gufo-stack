@@ -1,0 +1,150 @@
+# Stack local de IA
+
+Gufo (motor, GPU) → LiteLLM (API y claves) → Open WebUI (chat). Cloudflare para compartir.
+
+Funciona con Podman (servicios Quadlet de tu usuario) en un PC con AMD Strix Halo.
+El script `stack` genera la configuración y controla todo.
+
+## Direcciones (solo este PC)
+
+| Qué | Dónde |
+|---|---|
+| Chat | http://127.0.0.1:3000 |
+| Panel de LiteLLM | http://127.0.0.1:4000/ui |
+| API con claves (LiteLLM, modelos `gufo/<id>`) | http://127.0.0.1:4000/v1 |
+| Modelo principal, sin clave (Gufo) | http://127.0.0.1:8080/v1 |
+| Modelos adicionales, sin clave | puertos 8081, 8082… |
+
+## Cómo se eligen los puertos
+
+Los asigna el script, no hay que indicarlos:
+
+| Puerto | Quién lo usa |
+|---|---|
+| 3000 | chat (fijo) |
+| 4000 | LiteLLM (fijo) |
+| 8080 | modelo principal: el **primero** que eliges en `up`, o el de `use` |
+| 8081, 8082… | los demás modelos, en el **orden** en que los eliges en `up` o los añades con `add` |
+
+Ejemplo: `./stack up qwen27-q4 qwen4-35b-a3b-q4` deja Qwen3.8 en 8080 y Qwen4 en 8081.
+Al quitar una instancia, las siguientes bajan de puerto. No se comprueba si el puerto está
+ocupado por otro programa. `./stack ps` muestra la asignación actual.
+
+A través de LiteLLM (4000) no importa el puerto: se pide el modelo por nombre, `gufo/<id>`.
+
+## Alias y autocompletado (zsh)
+
+En `~/.zshrc`:
+
+    alias gufo-stack="$HOME/gufo/stack/stack"
+    source "$HOME/gufo/stack/completion.zsh"
+
+Abre una terminal zsh nueva (o ejecuta `source ~/.zshrc` estando en zsh). Entonces
+`gufo-stack <Tab>` propone los comandos, y `gufo-stack use <Tab>`, `add`, `remove`, `logs`…
+proponen los modelos. En los ejemplos de abajo, `./stack` y `gufo-stack` son lo mismo.
+
+## Empezar
+
+    cd ~/gufo/stack
+    ./stack up          # lista los modelos instalados y eliges cuales levantar
+    ./stack up all      # todos, sin preguntar
+    ./stack up qwen4-35b-a3b-q4 qwen27-q4   # esos; el primero es el principal
+    ./stack status      # qué está corriendo
+    ./stack down        # detener todo (los datos se conservan)
+
+En el menú, escribe los números separados por espacio (el primero es el principal),
+`a` para todos o Enter para cancelar. Los que no elijas se detienen. Si no hay ningún
+modelo instalado, te indica cómo descargar uno. Con `autostart`, al iniciar sesión se
+levanta la última selección sin preguntar.
+
+La primera cuenta que se crea en el chat es la administradora.
+El usuario y las claves de LiteLLM se ven con `./stack keys`.
+
+Tras reiniciar el PC hay que ejecutar `./stack up`, salvo que actives
+`./stack autostart on` (arranca al iniciar sesión).
+
+## Modelos
+
+    ./stack models              # listar (--registry incluye extensiones)
+    ./stack install <id>        # descargar
+    ./stack use <id>            # cambiar el modelo principal
+    ./stack rm <id>             # borrar del disco
+
+En LiteLLM y en el chat cada modelo levantado se llama `gufo/<id>`, por ejemplo
+`gufo/qwen27-q4`; `up` los registra y lo confirma. El chat se conecta solo a LiteLLM.
+El acceso directo al modelo principal (puerto 8080) también acepta `local`, que es lo
+que usa OpenCode. El stack solo sirve **modelos de texto**: voz, imagen, embeddings y
+reranking aparecen en la lista pero no funcionan con `use` ni con `add`.
+
+Orientación para 96 GB de memoria de GPU:
+
+| Modelo | Descarga | Nota |
+|---|---|---|
+| `qwen4-35b-a3b-q4` | 37 GB | probado |
+| `qwen27-q4` | 20 GB | probado |
+| `qwen27-q8`, `qwen4-35b-a3b-q8`, `inkling-2-mini` | 34, 63, 19 GB | sin probar |
+| `flash-next-q4`, `deepseek41`, `minimax-h3` | más de 100 GB | no caben enteros en la GPU |
+
+### Varios modelos a la vez
+
+    ./stack add <id> [contexto]   # otra instancia de Gufo con ese modelo
+    ./stack remove <id>           # detenerla
+    ./stack ps                    # modelos elegidos, estado, contexto y puerto
+
+Ver [Cómo se eligen los puertos](#cómo-se-eligen-los-puertos).
+
+- Qwen4 35B + Qwen3.8 27B usan unos 69 de 96 GB recién cargados, y crece con
+  conversaciones largas. Un tercero tendría que ser pequeño.
+- Con varias instancias, la caché en RAM de cada una se limita a 4 GB
+  (variable `CACHE_RAM_BYTES`).
+
+### Contexto
+
+Por defecto 262.144 tokens. Para cambiarlo de forma permanente, edita
+todas las apariciones de `CONTEXT:-262144` en el script `stack` y vuelve a ejecutar
+`./stack up`. No se ha probado una conversación que llene ese contexto.
+
+## OpenCode
+
+Configurado en `~/.config/opencode/opencode.jsonc` para usar el modelo principal
+directamente en el puerto 8080 (copia anterior: `opencode.jsonc.bak`).
+Si cambias el contexto, ajusta también `limit.context` en ese archivo.
+
+## Compartir por Cloudflare
+
+    ./stack share         # publica el chat
+    ./stack share api     # publica LiteLLM (API y panel /ui)
+    ./stack unshare       # cortar el acceso público
+
+- Cada `share` crea una dirección temporal `*.trycloudflare.com`.
+- Hay **un solo túnel**: `share api` sustituye al del chat, y viceversa.
+- Antes de publicar, crea tu cuenta de administrador en el chat.
+- El registro del chat está cerrado: las demás cuentas se crean desde su panel de administración.
+- En la API, no compartas la clave maestra: crea una clave por persona o aplicación
+  en el panel (*Virtual Keys*).
+
+Dominio propio: crea un túnel en Cloudflare, pon su token en `TUNNEL_TOKEN=` en `.env`
+y configura allí el destino `http://stack-webui:8080` (chat) o `http://stack-litellm:4000` (API).
+
+## Problemas
+
+    ./stack logs gufo              # también: litellm, webui, db, tunnel
+    ./stack logs gufo-qwen27-q4    # una instancia adicional
+
+- *Puerto 8080 ocupado:* no ejecutes a mano `podman run … gufo serve` con el stack arrancado.
+- *Un modelo no carga:* `use` vuelve al anterior y `add` retira la instancia nueva.
+- *Gufo no ve la GPU:* `sudo setsebool -P container_use_devices true` permite que los
+  contenedores usen dispositivos (afecta a **todos** los contenedores del PC).
+
+## Archivos
+
+| Ruta | Contenido |
+|---|---|
+| `stack` | el script |
+| `completion.zsh` | autocompletado de zsh |
+| `.env` | **secretos**: no lo compartas |
+| `db.env`, `litellm.env`, `webui.env`, `litellm.yaml` | se regeneran solos; no los edites |
+| `model`, `extra` | modelo principal e instancias adicionales |
+| `~/.config/containers/systemd/stack*` | servicios generados |
+| `~/gufo/models` | modelos descargados |
+| volúmenes `stack-db`, `stack-webui` | datos de LiteLLM y del chat |
