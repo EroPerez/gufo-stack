@@ -129,6 +129,25 @@ Sampling recomendado por el autor del modelo: con thinking (`reasoning_effort`
     gufo-stack remove <id>           # detenerla
     gufo-stack ps                    # modelos elegidos, estado, contexto y puerto
 
+### Métricas (tok/s)
+
+    gufo-stack metrics
+
+Lee el `/metrics` de cada instancia en marcha y muestra una fila por modelo:
+
+| Columna | Significado |
+|---|---|
+| GEN | tokens/s de generación (instantánea, último segmento) |
+| MEDIA | tokens/s de generación desde el arranque |
+| PROMPT | tokens/s de procesado de prompt |
+| DRAFT | % de aceptación del drafter especulativo (DFlash2/lookup) |
+| KV | % de uso de la caché KV |
+| PET | peticiones en curso |
+
+Para ver tok/s de una sola petición, el propio cliente OpenAI suele imprimirlos
+(`usage.completion_tokens / segundos`); `metrics` sirve para vigilar el stack en
+general o comparar modelos.
+
 Ver [Cómo se eligen los puertos](#cómo-se-eligen-los-puertos).
 
 - Qwen4 35B + Qwen3.8 27B usan unos 69 de 96 GB recién cargados, y crece con

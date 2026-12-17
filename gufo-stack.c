@@ -934,6 +934,106 @@ static void check_linked(void) {
   free(m);
 }
 
+/* ---- metrics: tok/s, DFLASH y KV desde el /metrics de cada instancia ---- */
+
+static int metric_get(const char *buf, const char *name, double *out) {
+  size_t nl = strlen(name);
+  const char *p = buf;
+  while ((p = strstr(p, name)) != NULL) {
+    /* coincidencia exacta: inicio de linea y seguido de espacio */
+    if ((p == buf || p[-1] == '\n') && p[nl] == ' ') {
+      *out = strtod(p + nl + 1, NULL);
+      return 1;
+    }
+    p += nl;
+  }
+  return 0;
+}
+
+static char *fetch_metrics(int port) {
+  char *cmd = xasprintf("curl -sf -m 5 'http://127.0.0.1:%d/metrics' 2>/dev/null", port);
+  FILE *f = popen(cmd, "r");
+  Buf got;
+  char *s = NULL;
+  if (f) {
+    buf_init(&got);
+    {
+      char chunk[512];
+      size_t r;
+      while ((r = fread(chunk, 1, sizeof chunk, f)) > 0)
+        buf_add(&got, "%.*s", (int)r, chunk);
+    }
+    pclose(f);
+    if (got.s && got.n > 0) s = got.s;
+    else free(got.s);
+  }
+  free(cmd);
+  return s;
+}
+
+static void metrics_row(const char *label, const char *container, int port) {
+  char *m;
+  double gen = 0, avg = 0, prompt = 0, kv = 0, acc = 0, draft = 0, req = 0;
+  int has_gen, has_avg = 0, has_prompt, has_kv, has_dflash = 0;
+  if (strcmp(state_of(container), "detenido") == 0) {
+    printf("%-26s %s\n", label, "detenido");
+    return;
+  }
+  m = fetch_metrics(port);
+  if (!m) {
+    printf("%-26s %s\n", label, "activo, sin /metrics");
+    return;
+  }
+  has_gen = metric_get(m, "llamacpp:predicted_tokens_seconds", &gen);
+  has_prompt = metric_get(m, "llamacpp:prompt_tokens_seconds", &prompt);
+  has_kv = metric_get(m, "llamacpp:kv_cache_usage_ratio", &kv);
+  metric_get(m, "llamacpp:requests_processing", &req);
+  {
+    double tot = 0, secs = 0;
+    if (metric_get(m, "llamacpp:tokens_predicted_total", &tot) &&
+        metric_get(m, "llamacpp:tokens_predicted_seconds_total", &secs) && secs > 0) {
+      avg = tot / secs;
+      has_avg = 1;
+    }
+  }
+  if (metric_get(m, "llamacpp:spec_decode_num_draft_tokens_total", &draft) &&
+      draft > 0 &&
+      metric_get(m, "llamacpp:spec_decode_num_accepted_tokens_total", &acc))
+    has_dflash = 1;
+  printf("%-26s ", label);
+  if (has_gen) printf("%7.1f ", gen); else printf("%8s ", "-");
+  if (has_avg) printf("%7.1f ", avg); else printf("%8s ", "-");
+  if (has_prompt) printf("%9.1f ", prompt); else printf("%10s ", "-");
+  if (has_dflash) printf("%6.1f%% ", acc / draft * 100.0); else printf("%7s ", "-");
+  if (has_kv) printf("%5.1f%% ", kv * 100.0); else printf("%6s ", "-");
+  printf("%3.0f\n", req);
+  free(m);
+}
+
+static void cmd_metrics(void) {
+  char *m = model();
+  char **lines;
+  int n = 0, i;
+  printf("%-26s %7s %7s %9s %7s %6s %4s\n",
+         "MODELO", "GEN", "MEDIA", "PROMPT", "DRAFT", "KV", "PET");
+  metrics_row(m, "stack-gufo", 8080);
+  lines = read_lines(EXTRA, &n);
+  for (i = 0; i < n; i++) {
+    char *line = lines[i], *sp = strchr(line, ' '), *id, *u, *label;
+    if (sp) *sp = 0;
+    id = line;
+    u = slug(id);
+    label = xasprintf("gufo/%s", id);
+    metrics_row(label, u, port_of(id));
+    free(u);
+    free(label);
+  }
+  free_lines(lines, n);
+  free(m);
+  printf("GEN/MEDIA/PROMPT en tokens/s (MEDIA desde el arranque); "
+         "DRAFT = aceptacion del drafter (DFlash2/lookup); PET = peticiones en curso.\n");
+}
+
 /* ------------------------------------------------------------------ comandos */
 
 typedef struct { char *id; long ctx; int set; } Sel;
@@ -1521,6 +1621,7 @@ static void usage(void) {
 "gufo-stack add <id> [contexto] levantar otro modelo a la vez\n"
 "gufo-stack remove <id>         detener una instancia adicional\n"
 "gufo-stack ps                  modelos elegidos y su estado\n"
+"gufo-stack metrics             tok/s, KV y drafter por instancia\n"
 "gufo-stack share [api] | unshare  publicar / cortar (Cloudflare)\n"
 "gufo-stack keys                ver usuario y claves de LiteLLM\n"
 "gufo-stack autostart on|off    arrancar al iniciar sesion\n"
@@ -1590,6 +1691,7 @@ int main(int argc, char **argv) {
   else if (!strcmp(cmd, "down")) cmd_down();
   else if (!strcmp(cmd, "status")) cmd_status();
   else if (!strcmp(cmd, "ps")) list_running();
+  else if (!strcmp(cmd, "metrics")) cmd_metrics();
   else if (!strcmp(cmd, "add")) cmd_add(argc > 2 ? argv[2] : NULL, argc > 3 ? argv[3] : NULL);
   else if (!strcmp(cmd, "remove")) cmd_remove(argc > 2 ? argv[2] : NULL);
   else if (!strcmp(cmd, "logs")) cmd_logs(argc > 2 ? argv[2] : NULL);

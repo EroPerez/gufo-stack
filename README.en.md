@@ -130,6 +130,25 @@ Sampling recommended by the model author: with thinking (`reasoning_effort`
     gufo-stack remove <id>          # stop it
     gufo-stack ps                   # picked models, status, context and port
 
+### Metrics (tok/s)
+
+    gufo-stack metrics
+
+Reads each running instance's `/metrics` and prints one row per model:
+
+| Column | Meaning |
+|---|---|
+| GEN | generated tokens/s (instantaneous, latest segment) |
+| MEDIA | generated tokens/s since startup |
+| PROMPT | prompt-processing tokens/s |
+| DRAFT | speculative drafter (DFlash2/lookup) acceptance % |
+| KV | KV cache usage % |
+| PET | requests in flight |
+
+For per-request tok/s, OpenAI-compatible clients usually print them
+(`usage.completion_tokens / seconds`); `metrics` is for watching the stack as a
+whole or comparing models.
+
 See [How ports are assigned](#how-ports-are-assigned).
 
 - Qwen4 35B + Qwen3.8 27B use about 69 of 96 GB right after loading, and grow
