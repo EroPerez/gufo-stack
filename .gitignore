@@ -8,3 +8,5 @@ extra
 extra.tmp
 autostart
 *.bak
+contexts
+contexts.tmp

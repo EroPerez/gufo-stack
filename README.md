@@ -100,15 +100,24 @@ Ver [Cómo se eligen los puertos](#cómo-se-eligen-los-puertos).
 
 ### Contexto
 
-Por defecto 262.144 tokens. Para cambiarlo de forma permanente, edita
-todas las apariciones de `CONTEXT:-262144` en el script `stack` y vuelve a ejecutar
-`./stack up`. No se ha probado una conversación que llene ese contexto.
+Al usar el menú de `up`, para cada modelo elegido pregunta el contexto. Enter deja el que
+tenía (256k la primera vez). Acepta `32k`, `128k` o un número de tokens.
+
+Sin menú:
+
+    ./stack up qwen4-35b-a3b-q4:128k qwen27-q4:32k   # uno por modelo
+    ./stack up -c 64k all                            # el mismo para todos
+    ./stack add qwen27-q4 32k
+
+El contexto se recuerda por modelo (archivo `contexts`). No se ha probado una
+conversación que llene 256k.
 
 ## OpenCode
 
 Configurado en `~/.config/opencode/opencode.jsonc` para usar el modelo principal
 directamente en el puerto 8080 (copia anterior: `opencode.jsonc.bak`).
-Si cambias el contexto, ajusta también `limit.context` en ese archivo.
+OpenCode tiene `limit.context` en 262144. Si levantas el modelo principal con menos,
+baja ese valor o las conversaciones largas fallarán.
 
 ## Compartir por Cloudflare
 
@@ -142,6 +151,7 @@ y configura allí el destino `http://stack-webui:8080` (chat) o `http://stack-li
 |---|---|
 | `stack` | el script |
 | `completion.zsh` | autocompletado de zsh |
+| `contexts` | contexto recordado de cada modelo |
 | `.env` | **secretos**: no lo compartas |
 | `db.env`, `litellm.env`, `webui.env`, `litellm.yaml` | se regeneran solos; no los edites |
 | `model`, `extra` | modelo principal e instancias adicionales |

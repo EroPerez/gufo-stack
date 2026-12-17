@@ -28,6 +28,20 @@ drop_extra() { # id
   rm -f "$UNITS/$u.container"
   awk -v m="$1" '$1!=m' "$EXTRA" > "$EXTRA.tmp" && mv "$EXTRA.tmp" "$EXTRA"
 }
+CTXFILE="$HERE/contexts"                  # contexto recordado por modelo: "id tokens"
+ctx_of() { # id
+  local v; v=$(awk -v m="$1" '$1==m{print $2}' "$CTXFILE" 2>/dev/null)
+  echo "${v:-${CONTEXT:-262144}}"
+}
+set_ctx() { # id tokens
+  { [ -f "$CTXFILE" ] && awk -v m="$1" '$1!=m' "$CTXFILE"; echo "$1 $2"; } > "$CTXFILE.tmp"
+  mv "$CTXFILE.tmp" "$CTXFILE"
+}
+parse_ctx() { # 131072 o 128k -> tokens
+  if [[ $1 =~ ^([0-9]+)[kK]$ ]]; then echo $((BASH_REMATCH[1] * 1024))
+  elif [[ $1 =~ ^[0-9]+$ ]] && [ "$1" -ge 1024 ]; then echo "$1"
+  else die "contexto no valido: '$1' (ejemplos: 32k, 128k, 262144)"; fi
+}
 envval() { sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | head -1; }
 
 gufo_cli() {
@@ -173,7 +187,7 @@ TimeoutStartSec=900
 $boot
 EOF
   local m id ctx; m=$(model)
-  gufo_unit "$m" stack-gufo 8080 "${CONTEXT:-262144}" "gufo/$m" local
+  gufo_unit "$m" stack-gufo 8080 "$(ctx_of "$m")" "gufo/$m" local
   while read -r id ctx; do gufo_unit "$id" "$(slug "$id")" "$(port_of "$id")" "$ctx" "gufo/$id"; done < <(extras)
   sc daemon-reload
 }
@@ -192,8 +206,10 @@ installed() { # modelos de texto ya descargados
   done
 }
 
-choose_models() { # [all | id...] -> deja la eleccion en SEL; el primero es el principal
-  local list=() ans i x mark
+choose_models() { # [-c ctx] [all | id[:ctx]...] -> SEL y SELCTX; el primero es el principal
+  local list=() ans i x mark c="" all="" ask=""
+  declare -gA SELCTX=()
+  if [ "${1:-}" = -c ]; then c=$(parse_ctx "${2:-}"); shift 2; fi
   mapfile -t list < <(installed)
   if [ ${#list[@]} -eq 0 ]; then
     echo "No tienes ningun modelo instalado. Anade primero alguno:"
@@ -202,6 +218,7 @@ choose_models() { # [all | id...] -> deja la eleccion en SEL; el primero es el p
     exit 1
   fi
   if [ $# -eq 0 ]; then
+    ask=1
     echo "Modelos instalados:"
     for i in "${!list[@]}"; do
       mark=""
@@ -220,14 +237,27 @@ choose_models() { # [all | id...] -> deja la eleccion en SEL; el primero es el p
   case "$1" in
     a|all|todos) SEL=("${list[@]}") ;;
     *) for x in "$@"; do
+         local own=""
+         if [[ $x == *:* ]]; then own=$(parse_ctx "${x#*:}"); x=${x%%:*}; fi
          if [[ $x =~ ^[0-9]+$ ]]; then
            [ "$x" -ge 1 ] && [ "$x" -le ${#list[@]} ] || die "numero fuera de la lista: $x"
            x=${list[$((x - 1))]}
          fi
          [ -d "$MODELS/$x" ] || die "'$x' no esta instalado. Prueba: stack install $x"
          [[ " ${SEL[*]:-} " == *" $x "* ]] || SEL+=("$x")
+         [ -z "$own" ] || SELCTX[$x]=$own
        done ;;
   esac
+  for x in "${SEL[@]}"; do
+    [ -n "${SELCTX[$x]:-}" ] && continue
+    if [ -n "$c" ]; then SELCTX[$x]=$c; continue; fi
+    SELCTX[$x]=$(ctx_of "$x")
+    if [ -n "$ask" ]; then
+      printf 'Contexto de %s [%sk] (ej. 32k, 128k; Enter = dejarlo): ' "$x" $((SELCTX[$x] / 1024))
+      read -r ans || ans=""
+      [ -z "$ans" ] || SELCTX[$x]=$(parse_ctx "$ans")
+    fi
+  done
 }
 
 check_linked() { # confirma que LiteLLM publica cada modelo levantado
@@ -242,11 +272,11 @@ up() {
   choose_models "$@"
   init_env
   local id ctx u port old=() failed=""
-  declare -A prev=()
-  while read -r id ctx; do old+=("$id"); prev[$id]=$ctx; done < <(extras)
+  while read -r id ctx; do old+=("$id"); done < <(extras)
   for id in "${old[@]}"; do drop_extra "$id"; done
   echo "${SEL[0]}" > "$STATE"
-  for id in "${SEL[@]:1}"; do echo "$id ${prev[$id]:-${CONTEXT:-262144}}" >> "$EXTRA"; done
+  for id in "${SEL[@]}"; do set_ctx "$id" "${SELCTX[$id]}"; done
+  for id in "${SEL[@]:1}"; do echo "$id ${SELCTX[$id]}" >> "$EXTRA"; done
   write_units
   echo "Levantando: ${SEL[*]} (la primera vez tarda varios minutos)..."
   sc restart stack-db stack-gufo stack-litellm stack-webui
@@ -299,11 +329,12 @@ reload() { # regenera y reinicia solo lo que cambio
 }
 
 add_model() {
-  local m=${1:?uso: stack add <id> [contexto]} ctx=${2:-${CONTEXT:-262144}} u port
+  local m=${1:?uso: stack add <id> [contexto]} ctx u port
   [ -d "$MODELS/$m" ] || die "'$m' no esta instalado. Prueba: stack install $m"
   [ "$m" != "$(model)" ] || die "'$m' ya es el modelo principal"
   is_extra "$m" && die "'$m' ya esta levantado"
-  [[ $ctx =~ ^[0-9]+$ ]] || die "el contexto debe ser un numero"
+  if [ -n "${2:-}" ]; then ctx=$(parse_ctx "$2"); else ctx=$(ctx_of "$m"); fi
+  set_ctx "$m" "$ctx"
   echo "$m $ctx" >> "$EXTRA"
   reload
   u=$(slug "$m"); port=$(port_of "$m")
@@ -333,7 +364,7 @@ state_of() { # contenedor
 list_running() {
   local id ctx
   printf '%-28s %-9s %-9s %s\n' MODELO ESTADO CONTEXTO DIRECTO
-  printf '%-28s %-9s %-9s %s\n' "gufo/$(model)" "$(state_of stack-gufo)" "${CONTEXT:-262144}" http://127.0.0.1:8080/v1
+  printf '%-28s %-9s %-9s %s\n' "gufo/$(model)" "$(state_of stack-gufo)" "$(ctx_of "$(model)")" http://127.0.0.1:8080/v1
   while read -r id ctx; do printf '%-28s %-9s %-9s %s\n' "gufo/$id" "$(state_of "$(slug "$id")")" "$ctx" "http://127.0.0.1:$(port_of "$id")/v1"; done < <(extras)
 }
 
@@ -387,7 +418,8 @@ case "${1:-help}" in
                on) touch "$HERE/autostart" ;; off) rm -f "$HERE/autostart" ;; *) die "uso: stack autostart on|off" ;;
              esac; write_units; echo "Autoarranque: $2" ;;
   *)         cat <<'EOF'
-stack up                      elegir que modelos levantar (o: stack up all | <id>...)
+stack up                      elegir modelos y contexto (o: stack up all | <id>[:128k]...)
+stack up -c 64k <id>...       mismo contexto para todos
 stack down | status | logs [gufo|litellm|webui|db]
 stack models [--registry]     listar modelos
 stack install <id>            descargar un modelo
