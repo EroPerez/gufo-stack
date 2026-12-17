@@ -153,6 +153,49 @@ y configura allí el destino `http://stack-webui:8080` (chat) o `http://stack-li
 - *Gufo no ve la GPU:* `sudo setsebool -P container_use_devices true` permite que los
   contenedores usen dispositivos (afecta a **todos** los contenedores del PC).
 
+## Probado en
+
+Pruebas hechas el 16 y 17 de diciembre de 2026.
+
+| Componente | Versión o dato |
+|---|---|
+| Sistema | Fedora Linux 45 (Workstation), kernel 7.3.9-300.fc45.x86_64 |
+| CPU / GPU | AMD Ryzen AI Max+ 395, Radeon 8060S (gfx1151) |
+| Memoria | 96 GB asignados a la GPU en BIOS; unos 31 GB para el sistema |
+| Podman | 6.2.1 (rootless, `crun`) |
+| Gufo | 0.42.0 (imagen de contenedor, ROCm 10.1.0) |
+| Otros | zsh 5.9.2, OpenCode 2.5.1, linux-firmware 20261124 |
+| SELinux | Enforcing, `container_use_devices` activado |
+
+### Ajustes del sistema que se hicieron
+
+- Usuario en los grupos `video` y `render` (ya lo estaba).
+- Memoria bloqueada sin límite, en `/etc/systemd/system/user@.service.d/memlock.conf`
+  y `/etc/security/limits.d/90-gufo.conf`. El stack arrancó sin haber reiniciado todavía.
+- `container_use_devices` se activó, aunque `gufo diagnose` ya veía la GPU sin él.
+  El stack no se ha probado con ese ajuste desactivado.
+
+`gufo diagnose` dio el equipo como compatible, con dos avisos: límite GTT bajo
+(no se cambió) y NPU no accesible (no se usa).
+
+### Resultados
+
+| Prueba | Resultado |
+|---|---|
+| Qwen3.8 27B sin aceleración | 12,3 tokens/s |
+| Qwen3.8 27B con DFlash2 | 34 a 42 tokens/s |
+| Qwen4 35B con DFlash2 | unos 92 tokens/s |
+| Los dos a la vez, una petición a cada uno | unos 58 (Qwen4) y 24 (Qwen3.8) tokens/s |
+| API de LiteLLM sin clave | rechazada (401) |
+| Cloudflare, chat y API | accesibles desde la dirección pública |
+| Contexto 256k | cargaron los dos modelos |
+| Contexto 1m | carga Qwen4; Qwen3.8 no |
+
+Son pruebas sueltas con preguntas distintas, no un benchmark: sirven de orientación.
+
+**Sin probar:** arranque tras reiniciar el PC, `autostart`, túnel con dominio propio,
+envío de imágenes, herramientas de OpenCode y conversaciones que llenen el contexto.
+
 ## Archivos
 
 | Ruta | Contenido |
