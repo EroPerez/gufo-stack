@@ -103,20 +103,26 @@ Installed this way:
 
 | Model | Origin | Note |
 |---|---|---|
-| `fable5-coder-q6` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q6_K (2 parts, 48 GiB) | Qwen4-35B-A3B finetune for code and tool-calling, text only. Shares the DFlash2 drafter of `qwen4-35b-a3b-q4` (symbolic link) |
-| `fable5-coder-q4` | same repo, Q4_K_M (34 GiB) | **Does not load in Gufo**: that repo's converter emits 4D tensors and quantizations the loader rejects (Q4_K on `token_embd`, Q5_0 on `per_layer`). Only Q6_K/Q8_0 work. Fine for llama.cpp/Ollama |
+| `fable5-coder-q6` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q6_K (2 parts, 48 GiB) | **Does not load in Gufo**: the loader requires F32/BF16/Q8_0 on the GDN SSM tensors (`ssm_beta_alpha`, `ssm_conv1d`…) and this quantization ships them as Q6_K. The 4D header was patched and the rest of the types are valid; the SSM types cannot be fixed without re-quantizing. Fine for llama.cpp/Ollama |
+| `fable5-coder-q4` | same repo, Q4_K_M (34 GiB) | **Does not load in Gufo**: `token_embd` in Q4_K and `per_layer` in Q5_0, types the loader rejects. Fine for llama.cpp/Ollama |
+
+Of all the quantizations in that repo, the **only one compatible with Gufo is
+Q8_0** (60 GB, not tested yet): it keeps the SSM tensors in F32/Q8_0 and the
+rest in Q8_0 (accepted for experts, mixers and dense). It needs the same 4D
+header patch (`tools/gguf_fix_dims.py`, as done for Q6_K) and does not fit
+next to the current model: as the main model, with context ≤256k.
 
 <details>
-<summary>Why fable5 needs Q6_K and a header patch</summary>
+<summary>The 4D header patch</summary>
 
 Gufo's loader (`qwen4exp_model`) requires `ndim==2` on `token_embd.weight`
 and specific types per tensor (Unsloth style). Every GGUF in that repo ships
-all 912 tensors in 4D (`cols, rows, 1, 1`) and, depending on the quantization,
-with types the loader rejects. For `fable5-coder-q6` only the header was
-patched (strip the trailing ones and shift the offsets; the data is not
-touched) with `tools/gguf_fix_dims.py`; the original header is kept in
-`*.gguf.hdr.bak` next to each part. If Gufo relaxes that validation in the
-future, revert by copying the `.hdr.bak` over the file.
+all 912 tensors in 4D (`cols, rows, 1, 1`). For `fable5-coder-q6` only the
+header was patched (strip the trailing ones and shift the offsets; the data
+is not touched) with `tools/gguf_fix_dims.py`; the original header is kept
+in `*.gguf.hdr.bak` next to each part. The patch works (the loader passes
+shape validation and reaches the type checks), but Q6_K dies afterwards on
+the SSM tensors.
 
 </details>
 
@@ -228,7 +234,7 @@ Own domain: create a tunnel in Cloudflare, put its token in `TUNNEL_TOKEN=` in
 
 ## Tested on
 
-Tests done on December 16 and 17, 2026.
+Tests done on December 16, 17 and 18, 2026.
 
 | Component | Version or data |
 |---|---|
@@ -236,7 +242,7 @@ Tests done on December 16 and 17, 2026.
 | CPU / GPU | AMD Ryzen AI Max+ 395, Radeon 8060S (gfx1151) |
 | Memory | 96 GB assigned to the GPU in BIOS; about 31 GB for the system |
 | Podman | 6.2.1 (rootless, `crun`) |
-| Gufo | 0.42.0 (container image, ROCm 10.1.0) |
+| Gufo | 0.43.0 (container image, ROCm 10.1.0) |
 | Other | zsh 5.9.2, OpenCode 2.5.1, linux-firmware 20261124 |
 | SELinux | Enforcing, `container_use_devices` enabled |
 

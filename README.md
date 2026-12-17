@@ -102,20 +102,26 @@ Instalado así:
 
 | Modelo | Origen | Nota |
 |---|---|---|
-| `fable5-coder-q6` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q6_K (2 partes, 48 GiB) | Finetune de Qwen4-35B-A3B para código y tool-calling, solo texto. Comparte el drafter DFlash2 de `qwen4-35b-a3b-q4` (enlace simbólico) |
-| `fable5-coder-q4` | ídem, Q4_K_M (34 GiB) | **No carga en Gufo**: el conversor de ese repo emite tensores 4D y cuantizaciones que el loader rechaza (Q4_K en `token_embd`, Q5_0 en `per_layer`). Solo Q6_K/Q8_0 funcionan. Sirve para llama.cpp/Ollama |
+| `fable5-coder-q6` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q6_K (2 partes, 48 GiB) | **No carga en Gufo**: el loader exige F32/BF16/Q8_0 en los tensores SSM del GDN (`ssm_beta_alpha`, `ssm_conv1d`…) y esta cuantización los trae en Q6_K. La cabecera 4D sí fue parcheada y el resto de tipos es válido; el tipo de los SSM no tiene arreglo sin re-cuantizar. Sirve para llama.cpp/Ollama |
+| `fable5-coder-q4` | ídem, Q4_K_M (34 GiB) | **No carga en Gufo**: `token_embd` en Q4_K y `per_layer` en Q5_0, tipos que el loader rechaza. Sirve para llama.cpp/Ollama |
+
+De todas las cuantizaciones de ese repo, la **única compatible con Gufo es
+Q8_0** (60 GB, sin probar todavía): mantiene los SSM en F32/Q8_0 y el resto en
+Q8_0 (aceptado en expertos, mixers y densos). Necesita parche de cabecera 4D
+(`tools/gguf_fix_dims.py`, igual que se hizo con Q6_K) y no cabe junto al
+modelo actual: como principal, con contexto ≤256k.
 
 <details>
-<summary>Por qué fable5 necesita Q6_K y un parche de cabecera</summary>
+<summary>El parche de cabecera 4D</summary>
 
 El cargador de Gufo (`qwen4exp_model`) exige `ndim==2` en `token_embd.weight`
 y tipos concretos por tensor (estilo Unsloth). Todos los GGUF de ese repo
-salen con los 912 tensores en 4D (`cols, rows, 1, 1`) y, según la cuantización,
-con tipos que el loader rechaza. Para `fable5-coder-q6` se parcheo solo la
-cabecera (quitar los unos finales y desplazar los offsets; los datos no se
-tocan) con `tools/gguf_fix_dims.py`; la cabecera original queda en
-`*.gguf.hdr.bak` de cada parte. Si Gufo relaja esa validación en el futuro,
-se revierte copiando el `.hdr.bak` sobre el archivo.
+salen con los 912 tensores en 4D (`cols, rows, 1, 1`). Para `fable5-coder-q6`
+se parcheo solo la cabecera (quitar los unos finales y desplazar los offsets;
+los datos no se tocan) con `tools/gguf_fix_dims.py`; la cabecera original
+queda en `*.gguf.hdr.bak` de cada parte. El parche funciona (el loader pasa
+la validación de forma y llega a los tipos), pero Q6_K muere después en los
+tensores SSM.
 
 </details>
 
@@ -225,7 +231,7 @@ y configura allí el destino `http://stack-webui:8080` (chat) o `http://stack-li
 
 ## Probado en
 
-Pruebas hechas el 16 y 17 de diciembre de 2026.
+Pruebas hechas el 16, 17 y 18 de diciembre de 2026.
 
 | Componente | Versión o dato |
 |---|---|
@@ -233,7 +239,7 @@ Pruebas hechas el 16 y 17 de diciembre de 2026.
 | CPU / GPU | AMD Ryzen AI Max+ 395, Radeon 8060S (gfx1151) |
 | Memoria | 96 GB asignados a la GPU en BIOS; unos 31 GB para el sistema |
 | Podman | 6.2.1 (rootless, `crun`) |
-| Gufo | 0.42.0 (imagen de contenedor, ROCm 10.1.0) |
+| Gufo | 0.43.0 (imagen de contenedor, ROCm 10.1.0) |
 | Otros | zsh 5.9.2, OpenCode 2.5.1, linux-firmware 20261124 |
 | SELinux | Enforcing, `container_use_devices` activado |
 
