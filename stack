@@ -28,6 +28,16 @@ drop_extra() { # id
   rm -f "$UNITS/$u.container"
   awk -v m="$1" '$1!=m' "$EXTRA" > "$EXTRA.tmp" && mv "$EXTRA.tmp" "$EXTRA"
 }
+is_gufo_model() { grep -q "\"id\":\"$1\"" "$MODELS/installed.json" 2>/dev/null; }
+weights_of() { # id -> valor de --model: el id si gufo lo registra, o la ruta al gguf si es un modelo propio
+  local m=$1 f n
+  is_gufo_model "$m" && { echo "$m"; return; }
+  n=$(find "$MODELS/$m" -maxdepth 1 -iname '*.gguf' ! -iname '*dflash*' ! -iname 'mmproj*' 2>/dev/null | wc -l)
+  [ "$n" -eq 1 ] || die "en $MODELS/$m hay $n .gguf de pesos; esperaba exactamente 1 (modelo propio)"
+  f=$(find "$MODELS/$m" -maxdepth 1 -iname '*.gguf' ! -iname '*dflash*' ! -iname 'mmproj*' | head -1)
+  echo "/models/$m/$(basename "$f")"
+}
+
 CTXFILE="$HERE/contexts"                  # contexto recordado por modelo: "id tokens"
 ctx_of() { # id
   local v; v=$(awk -v m="$1" '$1==m{print $2}' "$CTXFILE" 2>/dev/null)
@@ -88,7 +98,7 @@ EOF
 gufo_unit() { # id unidad puerto contexto nombre...
   local m=$1 unit=$2 port=$3 ctx=$4 dir f args n
   shift 4; dir="$MODELS/$m"
-  args="gufo serve --host 0.0.0.0 --port 8080 llm --model $m --context $ctx"
+  args="gufo serve --host 0.0.0.0 --port 8080 llm --model $(weights_of "$m") --context $ctx"
   for n in "$@"; do args+=" --served-model-name $n"; done
   # Con varias instancias, limitar la cache en RAM de cada una (auto = media RAM libre)
   [ -n "$(extras)" ] && args+=" --cache-ram-bytes ${CACHE_RAM_BYTES:-4294967296}"
@@ -418,10 +428,19 @@ case "${1:-help}" in
   add)       add_model "${2:-}" "${3:-}" ;;
   remove)    remove_model "${2:-}" ;;
   logs)      podman logs -f --tail 100 "stack-${2:-gufo}" ;;
-  models)    shift; gufo_cli model list "$@" ;;
+  models)    shift; gufo_cli model list "$@"
+             echo; echo "Modelos propios (descargados a mano en $MODELS/<id>/):"
+             for d in "$MODELS"/*/; do
+               [ -d "$d" ] || continue; n=$(basename "$d")
+               case "$n" in blobs|downloads|embeddinggemma*|qwen3-asr|qwen3-tts|qwen3-reranker*|qwen-image*|minimax-h3) continue ;; esac
+               is_gufo_model "$n" || echo "  $n  ($(du -sh "$d" | cut -f1))"
+             done ;;
   install)   gufo_cli model install "${2:?uso: stack install <id>}"; echo "Activalo con: stack use $2" ;;
   use)       use_model "${2:-}" ;;
-  rm)        [ "${2:?uso: stack rm <id>}" != "$(model)" ] || die "es el modelo activo"; ! is_extra "$2" || die "esta levantado: stack remove $2"; gufo_cli model remove "$2" ;;
+  rm)        [ "${2:?uso: stack rm <id>}" != "$(model)" ] || die "es el modelo activo"
+             ! is_extra "$2" || die "esta levantado: stack remove $2"
+             if is_gufo_model "$2"; then gufo_cli model remove "$2"
+             else [ -d "$MODELS/$2" ] || die "'$2' no existe"; rm -rf -- "$MODELS/$2"; echo "Borrado: $2"; fi ;;
   share)     share "${2:-}" ;;
   unshare)   podman rm -f stack-tunnel >/dev/null 2>&1 || true; echo "Ya no es publico." ;;
   keys)      grep -E '^(UI_USERNAME|UI_PASSWORD|LITELLM_MASTER_KEY)=' "$ENV_FILE" ;;
@@ -432,13 +451,15 @@ case "${1:-help}" in
 stack up                      elegir modelos y contexto (o: stack up all | <id>[:128k]...)
 stack up -c 64k <id>...       mismo contexto para todos
 stack down | status | logs [gufo|litellm|webui|db]
-stack models [--registry]     listar modelos
+stack models [--registry]     listar modelos (oficiales y propios)
 stack install <id>            descargar un modelo
 stack use <id>                cambiar el modelo principal
+stack rm <id>                 borrar un modelo (oficial o propio)
+# Modelo propio (no viene de gufo model install):
+#   copia su .gguf a ~/gufo/models/<id>/ y usalo con stack use|add <id>
 stack add <id> [contexto]     levantar otro modelo a la vez
 stack remove <id>             detener una instancia adicional
 stack ps                      modelos elegidos y su estado
-stack rm <id>                 borrar un modelo
 stack share [api] | unshare   publicar / cortar (Cloudflare)
 stack keys                    ver usuario y claves de LiteLLM
 stack autostart on|off        arrancar al iniciar sesion

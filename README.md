@@ -85,6 +85,23 @@ Orientación para 96 GB de memoria de GPU:
 | `qwen27-q8`, `qwen4-35b-a3b-q8`, `inkling-2-mini` | 34, 63, 19 GB | sin probar |
 | `flash-next-q4`, `deepseek41`, `minimax-h3` | más de 100 GB | no caben enteros en la GPU |
 
+### Modelos propios (no vienen de `stack install`)
+
+Cualquier GGUF se puede usar aunque Gufo no lo registre: créate una carpeta en
+`~/gufo/models/<id>/`, copia ahí el `.gguf` de pesos (uno solo, sin dflash ni
+mmproj) y usa `stack use <id>` o `stack add <id>` como con cualquier otro.
+`stack models` los lista aparte y `stack rm <id>` borra la carpeta.
+
+Instalado así:
+
+| Modelo | Origen | Nota |
+|---|---|---|
+| `fable5-coder-q4` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q4_K_M (34 GiB) | Finetune de Qwen4-35B-A3B para código y tool-calling, solo texto. Comparte el drafter DFlash2 de `qwen4-35b-a3b-q4` (enlace simbólico) |
+
+Sampling recomendado por el autor del modelo: con thinking (`reasoning_effort`
+`high`/`xhigh`), `temperature=1.0, top_p=0.95, top_k=20`; sin thinking (`off`),
+`temperature=0.7, top_p=0.80, top_k=20, presence_penalty=1.5`.
+
 ### Varios modelos a la vez
 
     ./stack add <id> [contexto]   # otra instancia de Gufo con ese modelo
