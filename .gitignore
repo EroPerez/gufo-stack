@@ -10,3 +10,6 @@ autostart
 *.bak
 contexts
 contexts.tmp
+# Depuracion de cosmocc
+*.elf
+*.com.dbg

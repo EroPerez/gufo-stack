@@ -217,7 +217,9 @@ envío de imágenes, herramientas de OpenCode y conversaciones que llenen el con
 
 | Ruta | Contenido |
 |---|---|
-| `stack` | el script |
+| `stack` | el script (bash; versión de referencia) |
+| `gufo-stack.exe` | el mismo stack en un solo archivo, compilado con [Cosmopolitan](https://github.com/jart/cosmopolitan): corre en Linux, Windows y macOS sin dependencias. El alias `gufo-stack` de zsh apunta aquí |
+| `gufo-stack.c` | fuente de `gufo-stack.exe`. Recompilar: `cosmocc -O2 -o gufo-stack.exe gufo-stack.c` (toolchain en <https://github.com/jart/cosmopolitan/releases>) |
 | `completion.zsh` | autocompletado de zsh |
 | `contexts` | contexto recordado de cada modelo |
 | `.env` | **secretos**: no lo compartas |
