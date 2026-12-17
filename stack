@@ -69,6 +69,15 @@ gufo_cli() {
     -e GUFO_MODELS_DIR=/models -v "$MODELS:/models:z" "$GUFO_IMG" gufo "$@"
 }
 
+# cualquier comando de gufo con acceso a la GPU (bench, eval, diagnose...)
+gufo_gpu() {
+  local tty=(); [ -t 1 ] && tty=(-t)
+  podman run --rm -i "${tty[@]}" --device /dev/kfd --device /dev/dri \
+    --group-add keep-groups --ulimit memlock=-1:-1 \
+    --userns=keep-id:uid=1000,gid=1000 \
+    -e GUFO_MODELS_DIR=/models -v "$MODELS:/models:z" "$GUFO_IMG" gufo "$@"
+}
+
 init_env() {
   [ -f "$ENV_FILE" ] && return
   local db master
@@ -444,6 +453,7 @@ case "${1:-help}" in
   share)     share "${2:-}" ;;
   unshare)   podman rm -f stack-tunnel >/dev/null 2>&1 || true; echo "Ya no es publico." ;;
   keys)      grep -E '^(UI_USERNAME|UI_PASSWORD|LITELLM_MASTER_KEY)=' "$ENV_FILE" ;;
+  gufo)      shift; gufo_gpu "$@" ;;
   autostart) case "${2:-}" in
                on) touch "$HERE/autostart" ;; off) rm -f "$HERE/autostart" ;; *) die "uso: stack autostart on|off" ;;
              esac; write_units; echo "Autoarranque: $2" ;;
@@ -460,6 +470,7 @@ stack rm <id>                 borrar un modelo (oficial o propio)
 stack add <id> [contexto]     levantar otro modelo a la vez
 stack remove <id>             detener una instancia adicional
 stack ps                      modelos elegidos y su estado
+stack gufo <comando>          cualquier comando de gufo con GPU (bench, eval, diagnose...)
 stack share [api] | unshare   publicar / cortar (Cloudflare)
 stack keys                    ver usuario y claves de LiteLLM
 stack autostart on|off        arrancar al iniciar sesion

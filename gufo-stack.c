@@ -436,6 +436,25 @@ static int is_gufo_model(const char *m) { /* ¿gufo lo registra en installed.jso
   return found;
 }
 
+/* gufo-stack gufo <args...>: cualquier comando de gufo (bench, eval,
+ * diagnose, chat, prompt, model clean, extension...) con acceso a la GPU.
+ * Los dispositivos son los mismos que usan las units del stack. */
+static void cmd_gufo(int argc, char **argv) {
+  Buf b;
+  int i, rc;
+  buf_init(&b);
+  buf_add(&b, "podman run --rm -i %s--device /dev/kfd --device /dev/dri "
+              "--group-add keep-groups --ulimit memlock=-1:-1 "
+              "--userns=keep-id:uid=1000,gid=1000 "
+              "-e GUFO_MODELS_DIR=/models -v '%s:/models:z' '%s' gufo",
+          isatty(1) ? "-t " : "", MODELS, GUFO_IMG);
+  for (i = 0; i < argc; i++)
+    buf_add(&b, " '%s'", argv[i]);
+  rc = run("%s", b.s);
+  free(b.s);
+  exit(rc);
+}
+
 /* busca un .gguf en el directorio del modelo; mode:
  * 0 = pesos (cualquier .gguf sin dflash ni mmproj), 1 = dflash2, 2 = mmproj.
  * Con archivos divididos (-00001-of-) prefiere la primera parte.
@@ -1622,6 +1641,10 @@ static void usage(void) {
 "gufo-stack remove <id>         detener una instancia adicional\n"
 "gufo-stack ps                  modelos elegidos y su estado\n"
 "gufo-stack metrics             tok/s, KV y drafter por instancia\n"
+"gufo-stack gufo <comando>      cualquier comando de gufo con GPU\n"
+"#                                 (bench, eval, diagnose, chat, prompt,\n"
+"#                                 transcribe, speak, decide, video,\n"
+"#                                 extension, model clean...)\n"
 "gufo-stack share [api] | unshare  publicar / cortar (Cloudflare)\n"
 "gufo-stack keys                ver usuario y claves de LiteLLM\n"
 "gufo-stack autostart on|off    arrancar al iniciar sesion\n"
@@ -1692,6 +1715,7 @@ int main(int argc, char **argv) {
   else if (!strcmp(cmd, "status")) cmd_status();
   else if (!strcmp(cmd, "ps")) list_running();
   else if (!strcmp(cmd, "metrics")) cmd_metrics();
+  else if (!strcmp(cmd, "gufo")) cmd_gufo(argc - 2, argv + 2);
   else if (!strcmp(cmd, "add")) cmd_add(argc > 2 ? argv[2] : NULL, argc > 3 ? argv[3] : NULL);
   else if (!strcmp(cmd, "remove")) cmd_remove(argc > 2 ? argv[2] : NULL);
   else if (!strcmp(cmd, "logs")) cmd_logs(argc > 2 ? argv[2] : NULL);

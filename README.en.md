@@ -149,6 +149,19 @@ For per-request tok/s, OpenAI-compatible clients usually print them
 (`usage.completion_tokens / seconds`); `metrics` is for watching the stack as a
 whole or comparing models.
 
+### Gufo commands
+
+    gufo-stack gufo <command>   # any gufo command, with GPU
+
+Runs `gufo` inside the container with GPU access and `~/gufo/models` mounted
+at `/models`; works with interactive commands (`chat`, `prompt`) and with the
+ones the stack does not expose: `diagnose`, `bench`, `eval`, `transcribe`,
+`speak`, `decide`, `video`, `extension`, `model clean`…
+
+    gufo-stack gufo diagnose
+    gufo-stack gufo model clean          # lists junk in models/ (delete: --delete)
+    gufo-stack gufo bench --model /models/qwen4-35b-a3b-q4/Qwen4-35B-A3B-Q4_K_M.gguf
+
 See [How ports are assigned](#how-ports-are-assigned).
 
 - Qwen4 35B + Qwen3.8 27B use about 69 of 96 GB right after loading, and grow

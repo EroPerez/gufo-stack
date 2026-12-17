@@ -13,6 +13,7 @@ _gufo_stack() {
       'down:detener todo'
       'status:ver contenedores y modelos'
       'ps:modelos levantados y puertos'
+      'metrics:tok/s, KV y drafter por instancia'
       'logs:ver registros'
       'models:listar modelos'
       'install:descargar un modelo'
@@ -20,6 +21,7 @@ _gufo_stack() {
       'add:levantar otro modelo a la vez'
       'remove:detener una instancia adicional'
       'rm:borrar un modelo del disco'
+      'gufo:cualquier comando de gufo con GPU'
       'share:publicar por Cloudflare'
       'unshare:cortar el acceso publico'
       'keys:ver usuario y claves de LiteLLM'
@@ -42,6 +44,8 @@ _gufo_stack() {
     autostart) (( CURRENT == 3 )) && compadd -- on off ;;
     logs)    (( CURRENT == 3 )) && compadd -- gufo litellm webui db tunnel gufo-${^extra//[^A-Za-z0-9]/-} ;;
     models)  compadd -- --registry ;;
+    gufo)    compadd -- serve prompt chat bench eval video transcribe speak \
+                decide diagnose extension model help ;;
   esac
 }
 (( $+functions[compdef] )) || { autoload -Uz compinit && compinit }
