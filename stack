@@ -38,9 +38,18 @@ set_ctx() { # id tokens
   mv "$CTXFILE.tmp" "$CTXFILE"
 }
 parse_ctx() { # 131072 o 128k -> tokens
-  if [[ $1 =~ ^([0-9]+)[kK]$ ]]; then echo $((BASH_REMATCH[1] * 1024))
-  elif [[ $1 =~ ^[0-9]+$ ]] && [ "$1" -ge 1024 ]; then echo "$1"
-  else die "contexto no valido: '$1' (ejemplos: 32k, 128k, 262144)"; fi
+  local n
+  if [[ $1 =~ ^([0-9]+)[kK]$ ]]; then n=$((BASH_REMATCH[1] * 1024))
+  elif [[ $1 =~ ^([0-9]+)[mM]$ ]]; then n=$((BASH_REMATCH[1] * 1048576))
+  elif [[ $1 =~ ^[0-9]+$ ]]; then n=$1
+  else die "contexto no valido: '$1' (ejemplos: 32k, 128k, 1m)"; fi
+  [ "$n" -ge 1024 ] && [ "$n" -le 1048576 ] || die "contexto fuera de rango (1k a 1m): '$1'"
+  echo "$n"
+}
+check_ctx() { # id tokens: algunos modelos no admiten pasar de su contexto nativo
+  case "$1" in
+    qwen27-*) [ "$2" -le 262144 ] || die "$1 admite como maximo 256k de contexto" ;;
+  esac
 }
 envval() { sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | head -1; }
 
@@ -253,11 +262,12 @@ choose_models() { # [-c ctx] [all | id[:ctx]...] -> SEL y SELCTX; el primero es 
     if [ -n "$c" ]; then SELCTX[$x]=$c; continue; fi
     SELCTX[$x]=$(ctx_of "$x")
     if [ -n "$ask" ]; then
-      printf 'Contexto de %s [%sk] (ej. 32k, 128k; Enter = dejarlo): ' "$x" $((SELCTX[$x] / 1024))
+      printf 'Contexto de %s [%sk] (ej. 32k, 128k, 1m; Enter = dejarlo): ' "$x" $((SELCTX[$x] / 1024))
       read -r ans || ans=""
       [ -z "$ans" ] || SELCTX[$x]=$(parse_ctx "$ans")
     fi
   done
+  for x in "${SEL[@]}"; do check_ctx "$x" "${SELCTX[$x]}"; done
 }
 
 check_linked() { # confirma que LiteLLM publica cada modelo levantado
@@ -334,6 +344,7 @@ add_model() {
   [ "$m" != "$(model)" ] || die "'$m' ya es el modelo principal"
   is_extra "$m" && die "'$m' ya esta levantado"
   if [ -n "${2:-}" ]; then ctx=$(parse_ctx "$2"); else ctx=$(ctx_of "$m"); fi
+  check_ctx "$m" "$ctx"
   set_ctx "$m" "$ctx"
   echo "$m $ctx" >> "$EXTRA"
   reload

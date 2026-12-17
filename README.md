@@ -101,7 +101,15 @@ Ver [Cómo se eligen los puertos](#cómo-se-eligen-los-puertos).
 ### Contexto
 
 Al usar el menú de `up`, para cada modelo elegido pregunta el contexto. Enter deja el que
-tenía (256k la primera vez). Acepta `32k`, `128k` o un número de tokens.
+tenía (256k la primera vez). Acepta `32k`, `128k`, `1m` o un número de tokens (máximo `1m`).
+
+| Modelo | Máximo |
+|---|---|
+| `qwen4-35b-a3b-q4` | 1m (cargó; reserva unos 23 GB para el contexto) |
+| `qwen27-q4` | 256k (con más, Gufo no lo carga) |
+| otros | sin probar |
+
+Con Qwen4 a 1m, puede que no quepa un segundo modelo.
 
 Sin menú:
 
@@ -110,7 +118,7 @@ Sin menú:
     ./stack add qwen27-q4 32k
 
 El contexto se recuerda por modelo (archivo `contexts`). No se ha probado una
-conversación que llene 256k.
+conversación que llene 256k ni 1m.
 
 ## OpenCode
 
