@@ -8,6 +8,7 @@ extra
 extra.tmp
 autostart
 chat
+lan
 *.bak
 contexts
 contexts.tmp

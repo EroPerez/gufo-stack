@@ -327,7 +327,7 @@ envío de imágenes, herramientas de OpenCode y conversaciones que llenen el con
 | Ruta | Contenido |
 |---|---|
 | `gufo-stack.exe` | el stack en un solo archivo, compilado con [Cosmopolitan](https://github.com/jart/cosmopolitan): corre en Linux, Windows y macOS sin dependencias. El alias `gufo-stack` de zsh apunta aquí |
-| `gufo-stack.c` | fuente de `gufo-stack.exe`. Recompilar: `cosmocc -O2 -o gufo-stack.exe gufo-stack.c` (toolchain en <https://github.com/jart/cosmopolitan/releases>) |
+| `gufo-stack.c` | fuente de `gufo-stack.exe`. Recompilar: `cosmocc -O2 -o gufo-stack.exe gufo-stack.c` (toolchain instalada en `~/.local/opt/cosmocc`, en el PATH; descarga en <https://github.com/jart/cosmopolitan/releases>) |
 | `tools/gguf_fix_dims.py` | parchea la cabecera de GGUF con tensores 4D (ver [modelos propios](#modelos-propios-no-vienen-de-gufo-stack-install)) |
 | `completion.zsh` | autocompletado de zsh |
 | `contexts` | contexto recordado de cada modelo |
@@ -335,6 +335,7 @@ envío de imágenes, herramientas de OpenCode y conversaciones que llenen el con
 | `db.env`, `litellm.env`, `webui.env`, `litellm.yaml` | se regeneran solos; no los edites |
 | `model`, `extra` | modelo principal e instancias adicionales |
 | `chat` | si el chat (Open WebUI) se levanta o no (`on`/`off`) |
+| `lan` | si los puertos se publican en la red local o solo en localhost (`on`/`off`) |
 | `~/.config/containers/systemd/stack*` | servicios generados |
 | `~/gufo/models` | modelos descargados |
 | volúmenes `stack-db`, `stack-webui` | datos de LiteLLM y del chat |
