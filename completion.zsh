@@ -49,4 +49,4 @@ _gufo_stack() {
   esac
 }
 (( $+functions[compdef] )) || { autoload -Uz compinit && compinit }
-compdef _gufo_stack gufo-stack "$HOME/gufo/stack/stack"
+compdef _gufo_stack gufo-stack

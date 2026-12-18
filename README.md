@@ -5,7 +5,7 @@
 Gufo (motor, GPU) → LiteLLM (API y claves) → Open WebUI (chat). Cloudflare para compartir.
 
 Funciona con Podman (servicios Quadlet de tu usuario) en un PC con AMD Strix Halo.
-`gufo-stack.exe` (puerto compilado a C de `stack`, un solo archivo con
+`gufo-stack.exe` (un solo archivo con
 [Cosmopolitan](https://github.com/jart/cosmopolitan)) genera la configuración y
 controla todo.
 
@@ -46,7 +46,7 @@ En `~/.zshrc`:
 Abre una terminal zsh nueva (o ejecuta `source ~/.zshrc` estando en zsh). Entonces
 `gufo-stack <Tab>` propone los comandos, y `gufo-stack use <Tab>`, `add`, `remove`, `logs`…
 proponen los modelos. En los ejemplos de abajo, `gufo-stack` es el binario
-compilado; el script bash de referencia queda como `stack` (mismo comportamiento).
+compilado.
 
 ## Empezar
 
@@ -90,13 +90,13 @@ Orientación para 96 GB de memoria de GPU:
 | `qwen27-q8`, `qwen4-35b-a3b-q8`, `inkling-2-mini` | 34, 63, 19 GB | sin probar |
 | `flash-next-q4`, `deepseek41`, `minimax-h3` | más de 100 GB | no caben enteros en la GPU |
 
-### Modelos propios (no vienen de `stack install`)
+### Modelos propios (no vienen de `gufo-stack install`)
 
 Cualquier GGUF se puede usar aunque Gufo no lo registre: créate una carpeta en
 `~/gufo/models/<id>/`, copia ahí el `.gguf` de pesos (si viene dividido en
-varias partes, cópialas todas; sin dflash ni mmproj) y usa `stack use <id>` o
-`stack add <id>` como con cualquier otro. `stack models` los lista aparte y
-`stack rm <id>` borra la carpeta.
+varias partes, cópialas todas; sin dflash ni mmproj) y usa `gufo-stack use <id>` o
+`gufo-stack add <id>` como con cualquier otro. `gufo-stack models` los lista aparte y
+`gufo-stack rm <id>` borra la carpeta.
 
 Instalado así (de [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), finetune de Qwen4-35B-A3B para código y tool-calling, solo texto):
 
@@ -278,10 +278,9 @@ envío de imágenes, herramientas de OpenCode y conversaciones que llenen el con
 
 | Ruta | Contenido |
 |---|---|
-| `stack` | el script (bash; versión de referencia) |
-| `gufo-stack.exe` | el mismo stack en un solo archivo, compilado con [Cosmopolitan](https://github.com/jart/cosmopolitan): corre en Linux, Windows y macOS sin dependencias. El alias `gufo-stack` de zsh apunta aquí |
+| `gufo-stack.exe` | el stack en un solo archivo, compilado con [Cosmopolitan](https://github.com/jart/cosmopolitan): corre en Linux, Windows y macOS sin dependencias. El alias `gufo-stack` de zsh apunta aquí |
 | `gufo-stack.c` | fuente de `gufo-stack.exe`. Recompilar: `cosmocc -O2 -o gufo-stack.exe gufo-stack.c` (toolchain en <https://github.com/jart/cosmopolitan/releases>) |
-| `tools/gguf_fix_dims.py` | parchea la cabecera de GGUF con tensores 4D (ver [modelos propios](#modelos-propios-no-vienen-de-stack-install)) |
+| `tools/gguf_fix_dims.py` | parchea la cabecera de GGUF con tensores 4D (ver [modelos propios](#modelos-propios-no-vienen-de-gufo-stack-install)) |
 | `completion.zsh` | autocompletado de zsh |
 | `contexts` | contexto recordado de cada modelo |
 | `.env` | **secretos**: no lo compartas |

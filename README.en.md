@@ -5,7 +5,7 @@
 Gufo (engine, GPU) → LiteLLM (API and keys) → Open WebUI (chat). Cloudflare for sharing.
 
 Runs on Podman (per-user Quadlet services) on an AMD Strix Halo PC.
-`gufo-stack.exe` (a C port of `stack`, a single file built with
+`gufo-stack.exe` (a single file built with
 [Cosmopolitan](https://github.com/jart/cosmopolitan)) generates the configuration
 and drives everything.
 
@@ -45,8 +45,7 @@ In `~/.zshrc`:
 
 Open a new zsh terminal (or run `source ~/.zshrc` while in zsh). Then
 `gufo-stack <Tab>` suggests commands, and `gufo-stack use <Tab>`, `add`, `remove`, `logs`…
-suggest models. In the examples below, `gufo-stack` is the compiled binary; the
-bash reference script remains as `stack` (same behavior).
+suggest models. In the examples below, `gufo-stack` is the compiled binary.
 
 ## Getting started
 
@@ -91,13 +90,13 @@ Guidance for 96 GB of GPU memory:
 | `qwen27-q8`, `qwen4-35b-a3b-q8`, `inkling-2-mini` | 34, 63, 19 GB | untested |
 | `flash-next-q4`, `deepseek41`, `minimax-h3` | over 100 GB | do not fit entirely in the GPU |
 
-### Custom models (not installed with `stack install`)
+### Custom models (not installed with `gufo-stack install`)
 
 Any GGUF can be used even if Gufo does not register it: create a folder in
 `~/gufo/models/<id>/`, copy the weight `.gguf` there (if it is split into
-several parts, copy all of them; no dflash or mmproj) and use `stack use <id>`
-or `stack add <id>` like any other. `stack models` lists them separately and
-`stack rm <id>` deletes the folder.
+several parts, copy all of them; no dflash or mmproj) and use `gufo-stack use <id>`
+or `gufo-stack add <id>` like any other. `gufo-stack models` lists them separately and
+`gufo-stack rm <id>` deletes the folder.
 
 Installed this way (from [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), a Qwen4-35B-A3B finetune for code and tool-calling, text only):
 
@@ -282,10 +281,9 @@ image sending, OpenCode tools and conversations that fill the context.
 
 | Path | Contents |
 |---|---|
-| `stack` | the script (bash; reference version) |
-| `gufo-stack.exe` | the same stack as a single file, compiled with [Cosmopolitan](https://github.com/jart/cosmopolitan): runs on Linux, Windows and macOS without dependencies. The zsh alias `gufo-stack` points here |
+| `gufo-stack.exe` | the stack as a single file, compiled with [Cosmopolitan](https://github.com/jart/cosmopolitan): runs on Linux, Windows and macOS without dependencies. The zsh alias `gufo-stack` points here |
 | `gufo-stack.c` | source of `gufo-stack.exe`. Rebuild: `cosmocc -O2 -o gufo-stack.exe gufo-stack.c` (toolchain at <https://github.com/jart/cosmopolitan/releases>) |
-| `tools/gguf_fix_dims.py` | patches the header of GGUF files with 4D tensors (see [custom models](#custom-models-not-installed-with-stack-install)) |
+| `tools/gguf_fix_dims.py` | patches the header of GGUF files with 4D tensors (see [custom models](#custom-models-not-installed-with-gufo-stack-install)) |
 | `completion.zsh` | zsh completion |
 | `contexts` | context remembered per model |
 | `.env` | **secrets**: do not share |
