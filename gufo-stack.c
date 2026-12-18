@@ -1,7 +1,8 @@
 /*
  * gufo-stack: stack local de IA en un solo archivo.
  *
- * Gufo (motor, GPU) -> LiteLLM (API y claves) -> Open WebUI (chat) + Cloudflare.
+ * Gufo (motor, GPU) -> LiteLLM (API y claves) -> Open WebUI (chat) + red local
+ * y Cloudflare para compartir.
  * Puerto en C del script `stack` (bash), compilado con Cosmopolitan Libc
  * (https://github.com/jart/cosmopolitan) para que sea un unico binario
  * "build-once, run-anywhere": funciona en Linux, Windows y macOS sin
@@ -11,22 +12,26 @@
  * Correr:    ./gufo-stack.exe help
  */
 
+#include <arpa/inet.h>
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
-static const char *HERE, *ENV_FILE, *STATE, *MODELS, *UNITS, *EXTRA, *CTXFILE, *CHATFILE;
+static const char *HERE, *ENV_FILE, *STATE, *MODELS, *UNITS, *EXTRA, *CTXFILE,
+                 *CHATFILE, *LANFILE;
 static const char *GUFO_IMG = "ghcr.io/gufo-org/toolboxes/gufo-runtime:latest";
 static const char *LITELLM_IMG = "ghcr.io/berriai/litellm:main-stable";
 static const char *WEBUI_IMG = "ghcr.io/open-webui/open-webui:main";
@@ -235,6 +240,59 @@ static void set_chat(int on) {
   char *p = xasprintf("%s\n", on ? "on" : "off");
   write_file(CHATFILE, p);
   free(p);
+}
+
+/* el acceso por la red local es opcional: se guarda en el archivo `lan`.
+ * Si no existe, se asume que si (se comparte con los equipos de la red). */
+static int lan_on(void) {
+  char *s = read_file(LANFILE);
+  int on = 1;
+  if (s) {
+    while (*s == ' ' || *s == '\t') s++;
+    on = strncasecmp(s, "off", 3) != 0; /* "off" apaga; el resto enciende */
+    free(s);
+  }
+  return on;
+}
+
+static void set_lan(int on) {
+  char *p = xasprintf("%s\n", on ? "on" : "off");
+  write_file(LANFILE, p);
+  free(p);
+}
+
+/* a que direccion se publican los puertos: toda la red local o solo localhost */
+static const char *bind_host(void) {
+  return lan_on() ? "0.0.0.0" : "127.0.0.1";
+}
+
+/* IPv4 principal del host, la que ven los equipos de la red local; NULL si no
+ * se puede averiguar. Un socket UDP no envia nada: solo hace que el sistema
+ * elija la interfaz de salida y leer su direccion con getsockname(). */
+static char *lan_ip(void) {
+  int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in sa;
+  socklen_t len = sizeof sa;
+  char *out = NULL;
+  if (fd < 0) return NULL;
+  memset(&sa, 0, sizeof sa);
+  sa.sin_family = AF_INET;
+  sa.sin_port = htons(80);
+  sa.sin_addr.s_addr = htonl(0x08080808); /* 8.8.8.8; cualquier destino sirve */
+  if (connect(fd, (struct sockaddr *)&sa, sizeof sa) == 0 &&
+      getsockname(fd, (struct sockaddr *)&sa, &len) == 0) {
+    const unsigned char *b = (const unsigned char *)&sa.sin_addr;
+    if (b[0] != 0 && b[0] != 127)
+      out = xasprintf("%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+  }
+  close(fd);
+  return out;
+}
+
+/* celda "red local" de la tabla de ps; siempre devuelve memoria propia */
+static char *lan_cell(char *lip, int port) {
+  if (lip) return xasprintf("http://%s:%d/v1", lip, port);
+  return xstrdup(lan_on() ? "-" : "apagada");
 }
 
 /* lineas con contenido del archivo `path` (como awk 'NF'); cada elem es
@@ -684,7 +742,7 @@ static void gufo_unit(const char *m, const char *unit, int port, long ctx,
     "ContainerName=%s\n"
     "Image=%s\n"
     "Network=stack.network\n"
-    "PublishPort=127.0.0.1:%d:8080\n"
+    "PublishPort=%s:%d:8080\n"
     "UserNS=keep-id:uid=1000,gid=1000\n"
     "AddDevice=/dev/kfd\n"
     "AddDevice=/dev/dri\n"
@@ -697,7 +755,7 @@ static void gufo_unit(const char *m, const char *unit, int port, long ctx,
     "Restart=on-failure\n"
     "RestartSec=10\n"
     "TimeoutStartSec=600\n",
-    m, unit, GUFO_IMG, port, MODELS, args.s);
+    m, unit, GUFO_IMG, bind_host(), port, MODELS, args.s);
   ap = xasprintf("%s/autostart", HERE);
   has_auto = file_exists(ap);
   free(ap);
@@ -823,13 +881,14 @@ static void write_units(void) {
     "Network=stack.network\n"
     "EnvironmentFile=%s\n"
     "Volume=%s/litellm.yaml:/app/config.yaml:ro,z\n"
-    "PublishPort=127.0.0.1:4000:4000\n"
+    "PublishPort=%s:4000:4000\n"
     "Exec=--config /app/config.yaml --port 4000\n"
     "[Service]\n"
     "Restart=on-failure\n"
     "RestartSec=10\n"
     "TimeoutStartSec=900\n%s",
-    LITELLM_IMG, ll_env, HERE, has_auto ? "[Install]\nWantedBy=default.target" : "");
+    LITELLM_IMG, ll_env, HERE, bind_host(),
+    has_auto ? "[Install]\nWantedBy=default.target" : "");
   write_file(path, b.s);
   free(b.s);
   free(path);
@@ -843,11 +902,12 @@ static void write_units(void) {
       "Network=stack.network\n"
       "EnvironmentFile=%s\n"
       "Volume=stack-webui:/app/backend/data\n"
-      "PublishPort=127.0.0.1:3000:8080\n"
+      "PublishPort=%s:3000:8080\n"
       "[Service]\n"
       "Restart=on-failure\n"
       "TimeoutStartSec=900\n%s",
-      WEBUI_IMG, web_env, has_auto ? "\n[Install]\nWantedBy=default.target" : "");
+      WEBUI_IMG, web_env, bind_host(),
+      has_auto ? "\n[Install]\nWantedBy=default.target" : "");
     write_file(path, b.s);
     free(b.s);
     free(path);
@@ -916,11 +976,13 @@ static char *state_of(const char *container) { /* activo | detenido */
 static void list_running(void) {
   char *m = model();
   char *ctx = ctx_of(m);
+  char *lip = lan_on() ? lan_ip() : NULL;
   char **lines;
   int n = 0, i;
-  printf("%-28s %-9s %-9s %s\n", "MODELO", "ESTADO", "CONTEXTO", "DIRECTO");
-  printf("%-28s %-9s %-9s %s\n", m, state_of("stack-gufo"), ctx,
-         "http://127.0.0.1:8080/v1");
+  printf("%-28s %-9s %-9s %-24s %s\n", "MODELO", "ESTADO", "CONTEXTO",
+         "LOCAL", "RED LOCAL");
+  printf("%-28s %-9s %-9s %-24s %s\n", m, state_of("stack-gufo"), ctx,
+         "http://127.0.0.1:8080/v1", lan_cell(lip, 8080));
   lines = read_lines(EXTRA, &n);
   for (i = 0; i < n; i++) {
     char *line = lines[i], *sp = strchr(line, ' '), *id, *u, *directo;
@@ -928,12 +990,13 @@ static void list_running(void) {
     id = line;
     u = slug(id);
     directo = xasprintf("http://127.0.0.1:%d/v1", port_of(id));
-    printf("%-28s %-9s %-9s %s\n", xasprintf("gufo/%s", id), state_of(u),
-           sp ? sp + 1 : "", directo);
+    printf("%-28s %-9s %-9s %-24s %s\n", xasprintf("gufo/%s", id), state_of(u),
+           sp ? sp + 1 : "", directo, lan_cell(lip, port_of(id)));
     free(u);
     free(directo);
   }
   free_lines(lines, n);
+  free(lip);
   free(m);
   free(ctx);
 }
@@ -1336,6 +1399,17 @@ static void cmd_up(int argc, char **argv) {
   else
     printf("LiteLLM http://127.0.0.1:4000/ui (claves: gufo-stack keys); "
            "chat apagado (gufo-stack chat on)\n");
+  {
+    char *lip = lan_on() ? lan_ip() : NULL;
+    if (lip) {
+      if (want_chat)
+        printf("Red local: chat http://%s:3000 | LiteLLM http://%s:4000/ui\n",
+               lip, lip);
+      else
+        printf("Red local: LiteLLM http://%s:4000/ui\n", lip);
+      free(lip);
+    }
+  }
   for (i = 0; i < nsel; i++) free(sel[i].id);
   free(sel);
 }
@@ -1731,11 +1805,90 @@ static void cmd_chat(const char *what) {
   }
 }
 
+/* enciende o apaga la publicacion en la red local (los puertos pasan de
+ * 127.0.0.1 a 0.0.0.0 y viceversa). El enlace de los puertos se fija al
+ * crear los contenedores, asi que reinicia los que esten corriendo. */
+static void cmd_lan(const char *what) {
+  char **lines;
+  int n = 0, i, on, running = 0;
+  if (!what || !*what) die_usage("lan", "on|off");
+  if (!strcmp(what, "on")) on = 1;
+  else if (!strcmp(what, "off")) on = 0;
+  else die("uso: gufo-stack lan on|off");
+  set_lan(on);
+  write_units();
+  if (strcmp(state_of("stack-gufo"), "activo") == 0) {
+    printf("Reiniciando stack-gufo (vuelve a cargar el modelo)...\n");
+    run("systemctl --user restart stack-gufo");
+    if (!wait_url("http://127.0.0.1:8080/ready", 600))
+      die("Gufo no arranco: gufo-stack logs gufo");
+    running = 1;
+  }
+  lines = read_lines(EXTRA, &n);
+  for (i = 0; i < n; i++) {
+    char *sp = strchr(lines[i], ' '), *id, *u;
+    if (sp) *sp = 0;
+    id = lines[i];
+    u = slug(id);
+    if (strcmp(state_of(u), "activo") == 0) {
+      char url[64];
+      printf("Reiniciando %s...\n", id);
+      run("systemctl --user restart %s", u);
+      snprintf(url, sizeof url, "http://127.0.0.1:%d/ready", port_of(id));
+      if (!wait_url(url, 600))
+        fprintf(stderr, "No volvio a arrancar %s; detalle: gufo-stack logs %s\n",
+                id, u);
+      running = 1;
+    }
+    free(u);
+  }
+  free_lines(lines, n);
+  if (strcmp(state_of("stack-litellm"), "activo") == 0) {
+    printf("Reiniciando stack-litellm...\n");
+    run("systemctl --user restart stack-litellm");
+    if (!wait_url("http://127.0.0.1:4000/health/liveliness", 600))
+      die("LiteLLM no arranco: gufo-stack logs litellm");
+    running = 1;
+  }
+  if (chat_on() && strcmp(state_of("stack-webui"), "activo") == 0) {
+    printf("Reiniciando stack-webui...\n");
+    run("systemctl --user restart stack-webui");
+    if (!wait_url("http://127.0.0.1:3000/health", 900))
+      die("Open WebUI no arranco: gufo-stack logs webui");
+    running = 1;
+  }
+  if (!running) {
+    printf("No habia nada corriendo; se aplica en el proximo up.\n");
+    return;
+  }
+  if (run("systemctl is-active --quiet firewalld") == 0)
+    printf("Ojo: firewalld esta activo. Si desde otros equipos no conecta, "
+           "abre los puertos:\n"
+           "  sudo firewall-cmd --permanent --add-port=3000/tcp "
+           "--add-port=4000/tcp --add-port=8080-8099/tcp\n"
+           "  sudo firewall-cmd --reload\n");
+  if (on) {
+    char *lip = lan_ip();
+    if (!lip)
+      printf("Red local activada, pero no encuentro la IP del host (gufo-stack ps).\n");
+    else if (chat_on())
+      printf("Red local: chat http://%s:3000 | LiteLLM http://%s:4000/ui | "
+             "modelos http://%s:8080/v1\n", lip, lip, lip);
+    else
+      printf("Red local: LiteLLM http://%s:4000/ui | modelos http://%s:8080/v1\n",
+             lip, lip);
+    free(lip);
+  } else {
+    printf("Los puertos vuelven a escuchar solo en 127.0.0.1.\n");
+  }
+}
+
 static void usage(void) {
   puts(
 "gufo-stack                     elegir modelos, contexto y chat (o: up all | <id>[:128k]...)\n"
 "gufo-stack up -c 64k <id>...   mismo contexto para todos\n"
 "gufo-stack chat on|off         encender/apagar el chat (Open WebUI)\n"
+"gufo-stack lan on|off          publicar en la red local o solo en localhost\n"
 "gufo-stack down | status | logs [gufo|litellm|webui|db]\n"
 "gufo-stack models [--registry] listar modelos (oficiales y propios)\n"
 "gufo-stack install <id>        descargar un modelo\n"
@@ -1809,6 +1962,7 @@ int main(int argc, char **argv) {
   EXTRA = xasprintf("%s/extra", HERE);
   CTXFILE = xasprintf("%s/contexts", HERE);
   CHATFILE = xasprintf("%s/chat", HERE);
+  LANFILE = xasprintf("%s/lan", HERE);
   {
     const char *home = getenv("HOME");
     const char *gm = getenv("GUFO_MODELS");
@@ -1837,6 +1991,7 @@ int main(int argc, char **argv) {
   } else if (!strcmp(cmd, "keys")) cmd_keys();
   else if (!strcmp(cmd, "autostart")) cmd_autostart(argc > 2 ? argv[2] : NULL);
   else if (!strcmp(cmd, "chat")) cmd_chat(argc > 2 ? argv[2] : NULL);
+  else if (!strcmp(cmd, "lan")) cmd_lan(argc > 2 ? argv[2] : NULL);
   else usage();
   return 0;
 }

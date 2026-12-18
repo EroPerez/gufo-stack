@@ -2,14 +2,15 @@
 
 [English](README.en.md)
 
-Gufo (motor, GPU) → LiteLLM (API y claves) → Open WebUI (chat). Cloudflare para compartir.
+Gufo (motor, GPU) → LiteLLM (API y claves) → Open WebUI (chat). Red local y
+Cloudflare para compartir.
 
 Funciona con Podman (servicios Quadlet de tu usuario) en un PC con AMD Strix Halo.
 `gufo-stack.exe` (un solo archivo con
 [Cosmopolitan](https://github.com/jart/cosmopolitan)) genera la configuración y
 controla todo.
 
-## Direcciones (solo este PC)
+## Direcciones
 
 | Qué | Dónde |
 |---|---|
@@ -18,6 +19,9 @@ controla todo.
 | API con claves (LiteLLM, modelos `gufo/<id>`) | http://127.0.0.1:4000/v1 |
 | Modelo principal, sin clave (Gufo) | http://127.0.0.1:8080/v1 |
 | Modelos adicionales, sin clave | puertos 8081, 8082… |
+
+`127.0.0.1` es la dirección de este PC. Por defecto los mismos puertos escuchan
+también en la red local (ver [Compartir en la red local](#compartir-en-la-red-local)).
 
 ## Cómo se eligen los puertos
 
@@ -227,6 +231,26 @@ Configurado en `~/.config/opencode/opencode.jsonc` para usar el modelo principal
 directamente en el puerto 8080 (copia anterior: `opencode.jsonc.bak`).
 OpenCode tiene `limit.context` en 262144. Si levantas el modelo principal con menos,
 baja ese valor o las conversaciones largas fallarán.
+
+## Compartir en la red local
+
+Por defecto los puertos del stack se publican en toda la red local: otros
+equipos pueden usar el chat, LiteLLM y los modelos directamente con la IP del
+host. `gufo-stack ps` muestra la columna RED LOCAL con esas direcciones.
+
+    gufo-stack lan off    # volver a escuchar solo en 127.0.0.1
+    gufo-stack lan on     # volver a publicar en la red local
+
+- La elección queda guardada (archivo `lan`) y la respeta el próximo `up`;
+  `lan on|off` además reinicia lo que esté corriendo para aplicarla en el momento.
+- Con firewalld activo hay que abrir los puertos para que conecten:
+
+      sudo firewall-cmd --permanent --add-port=3000/tcp --add-port=4000/tcp --add-port=8080-8099/tcp
+      sudo firewall-cmd --reload
+
+- La API exige clave (ver `keys`) y el chat pide cuenta, pero el acceso directo
+  al modelo (8080, 8081…) no lleva autenticación: en una red que no controlas,
+  usa `lan off`.
 
 ## Compartir por Cloudflare
 

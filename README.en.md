@@ -2,14 +2,15 @@
 
 [Español](README.md)
 
-Gufo (engine, GPU) → LiteLLM (API and keys) → Open WebUI (chat). Cloudflare for sharing.
+Gufo (engine, GPU) → LiteLLM (API and keys) → Open WebUI (chat). Local network
+and Cloudflare for sharing.
 
 Runs on Podman (per-user Quadlet services) on an AMD Strix Halo PC.
 `gufo-stack.exe` (a single file built with
 [Cosmopolitan](https://github.com/jart/cosmopolitan)) generates the configuration
 and drives everything.
 
-## Addresses (this PC only)
+## Addresses
 
 | What | Where |
 |---|---|
@@ -18,6 +19,9 @@ and drives everything.
 | Keyed API (LiteLLM, models `gufo/<id>`) | http://127.0.0.1:4000/v1 |
 | Main model, no key (Gufo) | http://127.0.0.1:8080/v1 |
 | Extra models, no key | ports 8081, 8082… |
+
+`127.0.0.1` is this PC's address. By default the same ports also listen on the
+local network (see [Sharing on the local network](#sharing-on-the-local-network)).
 
 ## How ports are assigned
 
@@ -228,6 +232,26 @@ Configured in `~/.config/opencode/opencode.jsonc` to use the main model
 directly on port 8080 (previous copy: `opencode.jsonc.bak`). OpenCode has
 `limit.context` at 262144. If you start the main model with less, lower that
 value or long conversations will fail.
+
+## Sharing on the local network
+
+By default the stack's ports are published on the whole local network: other
+machines can use the chat, LiteLLM and the models directly with the host's IP.
+`gufo-stack ps` shows a LOCAL NETWORK column with those addresses.
+
+    gufo-stack lan off    # listen on 127.0.0.1 only again
+    gufo-stack lan on     # publish on the local network again
+
+- The choice is remembered (the `lan` file) and the next `up` respects it;
+  `lan on|off` also restarts what is running to apply it right away.
+- With firewalld active you must open the ports so others can connect:
+
+      sudo firewall-cmd --permanent --add-port=3000/tcp --add-port=4000/tcp --add-port=8080-8099/tcp
+      sudo firewall-cmd --reload
+
+- The API requires a key (see `keys`) and the chat asks for an account, but
+  direct model access (8080, 8081…) has no authentication: on a network you do
+  not control, use `lan off`.
 
 ## Sharing over Cloudflare
 

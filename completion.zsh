@@ -26,6 +26,7 @@ _gufo_stack() {
       'unshare:cortar el acceso publico'
       'keys:ver usuario y claves de LiteLLM'
       'chat:encender o apagar el chat (Open WebUI)'
+      'lan:compartir en la red local (o solo localhost)'
       'autostart:arrancar al iniciar sesion'
       'help:ayuda'
     )
@@ -44,6 +45,7 @@ _gufo_stack() {
     share)   (( CURRENT == 3 )) && compadd -- api ;;
     autostart) (( CURRENT == 3 )) && compadd -- on off ;;
     chat)    (( CURRENT == 3 )) && compadd -- on off ;;
+    lan)     (( CURRENT == 3 )) && compadd -- on off ;;
     logs)    (( CURRENT == 3 )) && compadd -- gufo litellm webui db tunnel gufo-${^extra//[^A-Za-z0-9]/-} ;;
     models)  compadd -- --registry ;;
     gufo)    compadd -- serve prompt chat bench eval video transcribe speak \
