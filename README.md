@@ -125,6 +125,25 @@ queda en `*.gguf.hdr.bak` de cada parte. El parche funciona (el loader pasa
 la validación de forma y llega a los tipos), pero Q6_K muere después en los
 tensores SSM.
 
+Uso (un fichero por invocación; en un GGUF dividido, una vez por parte):
+
+    # 1. Prueba en seco: no escribe nada; muestra los tensores recortados,
+    #    los ndim nuevos y el desplazamiento (shift) que aplicaría
+    python3 tools/gguf_fix_dims.py ~/gufo/models/<id>/<archivo>.gguf
+
+    # 2. Aplicar: reescribe solo la cabecera, in-place, y guarda la
+    #    original en <archivo>.gguf.hdr.bak (si ya existe, no lo pisa)
+    python3 tools/gguf_fix_dims.py --apply ~/gufo/models/<id>/<archivo>.gguf
+    python3 tools/gguf_fix_dims.py --apply ~/gufo/models/<id>/<archivo>-00002-of-00002.gguf
+
+- `--force` salta el aviso de offsets fuera de la sección de datos (fichero
+  truncado de prueba); en un GGUF completo no debería hacer falta.
+- Para deshacer: restaura solo los primeros bytes, sin truncar el fichero:
+  `dd if=<archivo>.gguf.hdr.bak of=<archivo>.gguf conv=notrunc`
+  (un `cp` del `.hdr.bak` destruiría los datos del modelo).
+- Tras parchear, carga el modelo con `gufo-stack use <id>` o `add <id>` para
+  comprobar que Gufo lo acepta.
+
 </details>
 
 Sampling recomendado por el autor del modelo: con thinking (`reasoning_effort`

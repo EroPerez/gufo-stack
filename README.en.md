@@ -125,6 +125,25 @@ in `*.gguf.hdr.bak` next to each part. The patch works (the loader passes
 shape validation and reaches the type checks), but Q6_K dies afterwards on
 the SSM tensors.
 
+Usage (one file per invocation; for a split GGUF, once per part):
+
+    # 1. Dry run: writes nothing; shows the trimmed tensors, the new ndims
+    #    and the shift it would apply
+    python3 tools/gguf_fix_dims.py ~/gufo/models/<id>/<file>.gguf
+
+    # 2. Apply: rewrites only the header, in place, and keeps the original
+    #    in <file>.gguf.hdr.bak (if it already exists, it is not overwritten)
+    python3 tools/gguf_fix_dims.py --apply ~/gufo/models/<id>/<file>.gguf
+    python3 tools/gguf_fix_dims.py --apply ~/gufo/models/<id>/<file>-00002-of-00002.gguf
+
+- `--force` skips the warning about offsets outside the data section
+  (truncated test file); a complete GGUF should not need it.
+- To undo: restore only the first bytes, without truncating the file:
+  `dd if=<file>.gguf.hdr.bak of=<file>.gguf conv=notrunc`
+  (a plain `cp` of the `.hdr.bak` would destroy the model data).
+- After patching, load the model with `gufo-stack use <id>` or `add <id>` to
+  check that Gufo accepts it.
+
 </details>
 
 Sampling recommended by the model author: with thinking (`reasoning_effort`
