@@ -99,18 +99,20 @@ several parts, copy all of them; no dflash or mmproj) and use `stack use <id>`
 or `stack add <id>` like any other. `stack models` lists them separately and
 `stack rm <id>` deletes the folder.
 
-Installed this way:
+Installed this way (from [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), a Qwen4-35B-A3B finetune for code and tool-calling, text only):
 
-| Model | Origin | Note |
-|---|---|---|
-| `fable5-coder-q6` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q6_K (2 parts, 48 GiB) | **Does not load in Gufo**: the loader requires F32/BF16/Q8_0 on the GDN SSM tensors (`ssm_beta_alpha`, `ssm_conv1d`…) and this quantization ships them as Q6_K. The 4D header was patched and the rest of the types are valid; the SSM types cannot be fixed without re-quantizing. Fine for llama.cpp/Ollama |
-| `fable5-coder-q4` | same repo, Q4_K_M (34 GiB) | **Does not load in Gufo**: `token_embd` in Q4_K and `per_layer` in Q5_0, types the loader rejects. Fine for llama.cpp/Ollama |
+Tried and **deleted** (they do not load in Gufo): `fable5-coder-q4` (Q4_K_M,
+34 GiB — `token_embd` in Q4_K and `per_layer` in Q5_0, types the loader
+rejects) and `fable5-coder-q6` (Q6_K, 48 GiB — the loader requires
+F32/BF16/Q8_0 on the GDN SSM tensors and that quantization ships them as
+Q6_K). Both are fine for llama.cpp/Ollama.
 
-Of all the quantizations in that repo, the **only one compatible with Gufo is
-Q8_0** (60 GB, not tested yet): it keeps the SSM tensors in F32/Q8_0 and the
-rest in Q8_0 (accepted for experts, mixers and dense). It needs the same 4D
-header patch (`tools/gguf_fix_dims.py`, as done for Q6_K) and does not fit
-next to the current model: as the main model, with context ≤256k.
+Of the repo's 17 quantizations, the **only one compatible with Gufo is Q8_0**
+(60 GB): it keeps the SSM tensors in F32/Q8_0 and the rest in Q8_0 (accepted
+for experts, mixers and dense). It needs the same 4D header patch
+(`tools/gguf_fix_dims.py`) and about 62 GB of GPU, so it goes as the main
+model with context ≤256k, not next to the current one. It shares the DFlash2
+drafter of `qwen4-35b-a3b-q4` (symbolic link).
 
 <details>
 <summary>The 4D header patch</summary>

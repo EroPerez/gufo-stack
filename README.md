@@ -98,18 +98,20 @@ varias partes, cópialas todas; sin dflash ni mmproj) y usa `stack use <id>` o
 `stack add <id>` como con cualquier otro. `stack models` los lista aparte y
 `stack rm <id>` borra la carpeta.
 
-Instalado así:
+Instalado así (de [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), finetune de Qwen4-35B-A3B para código y tool-calling, solo texto):
 
-| Modelo | Origen | Nota |
-|---|---|---|
-| `fable5-coder-q6` | [Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF](https://huggingface.co/Rumiii/Qwen4-35B-A3B-Fable-5-Coder-GGUF), Q6_K (2 partes, 48 GiB) | **No carga en Gufo**: el loader exige F32/BF16/Q8_0 en los tensores SSM del GDN (`ssm_beta_alpha`, `ssm_conv1d`…) y esta cuantización los trae en Q6_K. La cabecera 4D sí fue parcheada y el resto de tipos es válido; el tipo de los SSM no tiene arreglo sin re-cuantizar. Sirve para llama.cpp/Ollama |
-| `fable5-coder-q4` | ídem, Q4_K_M (34 GiB) | **No carga en Gufo**: `token_embd` en Q4_K y `per_layer` en Q5_0, tipos que el loader rechaza. Sirve para llama.cpp/Ollama |
+Probadas y **borradas** (no cargan en Gufo): `fable5-coder-q4` (Q4_K_M,
+34 GiB — `token_embd` en Q4_K y `per_layer` en Q5_0, tipos que el loader
+rechaza) y `fable5-coder-q6` (Q6_K, 48 GiB — el loader exige F32/BF16/Q8_0 en
+los tensores SSM del GDN y esa cuantización los trae en Q6_K). Ambas sirven
+para llama.cpp/Ollama.
 
-De todas las cuantizaciones de ese repo, la **única compatible con Gufo es
-Q8_0** (60 GB, sin probar todavía): mantiene los SSM en F32/Q8_0 y el resto en
-Q8_0 (aceptado en expertos, mixers y densos). Necesita parche de cabecera 4D
-(`tools/gguf_fix_dims.py`, igual que se hizo con Q6_K) y no cabe junto al
-modelo actual: como principal, con contexto ≤256k.
+De las 17 cuantizaciones del repo, la **única compatible con Gufo es Q8_0**
+(60 GB): mantiene los SSM en F32/Q8_0 y el resto en Q8_0 (aceptado en
+expertos, mixers y densos). Necesita el mismo parche de cabecera 4D
+(`tools/gguf_fix_dims.py`) y unos 62 GB de GPU, así que va como modelo
+principal con contexto ≤256k, no junto al actual. Comparte el drafter DFlash2
+de `qwen4-35b-a3b-q4` (enlace simbólico).
 
 <details>
 <summary>El parche de cabecera 4D</summary>
