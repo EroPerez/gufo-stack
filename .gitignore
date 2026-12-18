@@ -7,6 +7,7 @@ model
 extra
 extra.tmp
 autostart
+chat
 *.bak
 contexts
 contexts.tmp

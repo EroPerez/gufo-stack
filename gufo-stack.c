@@ -26,7 +26,7 @@
 #include <time.h>
 #include <unistd.h>
 
-static const char *HERE, *ENV_FILE, *STATE, *MODELS, *UNITS, *EXTRA, *CTXFILE;
+static const char *HERE, *ENV_FILE, *STATE, *MODELS, *UNITS, *EXTRA, *CTXFILE, *CHATFILE;
 static const char *GUFO_IMG = "ghcr.io/gufo-org/toolboxes/gufo-runtime:latest";
 static const char *LITELLM_IMG = "ghcr.io/berriai/litellm:main-stable";
 static const char *WEBUI_IMG = "ghcr.io/open-webui/open-webui:main";
@@ -216,6 +216,25 @@ static char *model(void) { /* modelo activo; por defecto qwen27-q4 */
   nl = strchr(s, '\n');
   if (nl) *nl = 0;
   return s;
+}
+
+/* el chat (Open WebUI) es opcional: se pregunta en `up` y se recuerda en el
+ * archivo `chat`. Si no existe, se asume que si (comportamiento anterior). */
+static int chat_on(void) {
+  char *s = read_file(CHATFILE);
+  int on = 1;
+  if (s) {
+    while (*s == ' ' || *s == '\t') s++;
+    on = strncasecmp(s, "off", 3) != 0; /* "off" apaga; el resto enciende */
+    free(s);
+  }
+  return on;
+}
+
+static void set_chat(int on) {
+  char *p = xasprintf("%s\n", on ? "on" : "off");
+  write_file(CHATFILE, p);
+  free(p);
 }
 
 /* lineas con contenido del archivo `path` (como awk 'NF'); cada elem es
@@ -814,23 +833,30 @@ static void write_units(void) {
   write_file(path, b.s);
   free(b.s);
   free(path);
-  path = xasprintf("%s/stack-webui.container", UNITS);
-  buf_init(&b);
-  buf_add(&b,
-    "[Container]\n"
-    "ContainerName=stack-webui\n"
-    "Image=%s\n"
-    "Network=stack.network\n"
-    "EnvironmentFile=%s\n"
-    "Volume=stack-webui:/app/backend/data\n"
-    "PublishPort=127.0.0.1:3000:8080\n"
-    "[Service]\n"
-    "Restart=on-failure\n"
-    "TimeoutStartSec=900\n%s",
-    WEBUI_IMG, web_env, has_auto ? "\n[Install]\nWantedBy=default.target" : "");
-  write_file(path, b.s);
-  free(b.s);
-  free(path);
+  if (chat_on()) {
+    path = xasprintf("%s/stack-webui.container", UNITS);
+    buf_init(&b);
+    buf_add(&b,
+      "[Container]\n"
+      "ContainerName=stack-webui\n"
+      "Image=%s\n"
+      "Network=stack.network\n"
+      "EnvironmentFile=%s\n"
+      "Volume=stack-webui:/app/backend/data\n"
+      "PublishPort=127.0.0.1:3000:8080\n"
+      "[Service]\n"
+      "Restart=on-failure\n"
+      "TimeoutStartSec=900\n%s",
+      WEBUI_IMG, web_env, has_auto ? "\n[Install]\nWantedBy=default.target" : "");
+    write_file(path, b.s);
+    free(b.s);
+    free(path);
+  } else {
+    /* con el chat apagado, quitar la unidad: tampoco arranca con autostart */
+    char *wp = xasprintf("%s/stack-webui.container", UNITS);
+    unlink(wp);
+    free(wp);
+  }
   {
     char *m = model();
     char *ctx = ctx_of(m);
@@ -1061,7 +1087,7 @@ typedef struct { char *id; long ctx; int set; } Sel;
 
 static void cmd_up(int argc, char **argv) {
   char **list;
-  int nlist = 0, i, j, ask = 0, failed = 0, start = 0;
+  int nlist = 0, i, j, ask = 0, failed = 0, start = 0, want_chat = 1;
   long c = 0;
   Sel *sel = NULL;
   int nsel = 0;
@@ -1206,6 +1232,29 @@ static void cmd_up(int argc, char **argv) {
   }
   for (i = 0; i < nsel; i++) check_ctx(sel[i].id, sel[i].ctx);
 
+  /* el chat (Open WebUI) es opcional: el menu pregunta y lo recuerda;
+   * sin menu (up all, up <id>...) se respeta lo guardado en `chat` */
+  if (ask) {
+    int cur = chat_on();
+    printf("Levantar el chat (Open WebUI)? (Enter = %s, n = no): ",
+           cur ? "si" : "no");
+    fflush(stdout);
+    if (fgets(ans, sizeof ans, stdin)) {
+      size_t l = strlen(ans);
+      while (l && (ans[l - 1] == '\n' || ans[l - 1] == '\r')) ans[--l] = 0;
+      if (!*ans) want_chat = cur;
+      else want_chat = !(ans[0] == 'n' || ans[0] == 'N');
+    }
+    set_chat(want_chat);
+  } else {
+    want_chat = chat_on();
+  }
+  if (!want_chat) {
+    /* si quedo corriendo de una sesion anterior, pararlo y deshabilitarlo */
+    run("systemctl --user stop stack-webui >/dev/null 2>&1 || true");
+    run("systemctl --user disable stack-webui >/dev/null 2>&1 || true");
+  }
+
   init_env();
   /* soltar las instancias anteriores */  {
     char **lines;
@@ -1241,7 +1290,8 @@ static void cmd_up(int argc, char **argv) {
     printf("Levantando: %s (la primera vez tarda varios minutos)...\n", b.s);
     free(b.s);
   }
-  run("systemctl --user restart stack-db stack-gufo stack-litellm stack-webui");
+  run("systemctl --user restart stack-db stack-gufo stack-litellm%s",
+      want_chat ? " stack-webui" : "");
   if (!wait_url("http://127.0.0.1:8080/ready", 600))
     die("Gufo no arranco: gufo-stack logs gufo");
   /* de uno en uno, para saber cual no cabe */
@@ -1276,12 +1326,16 @@ static void cmd_up(int argc, char **argv) {
   }
   if (!wait_url("http://127.0.0.1:4000/health/liveliness", 600))
     die("LiteLLM no arranco: gufo-stack logs litellm");
-  if (!wait_url("http://127.0.0.1:3000/health", 900))
+  if (want_chat && !wait_url("http://127.0.0.1:3000/health", 900))
     die("Open WebUI no arranco: gufo-stack logs webui");
   check_linked();
   printf("Listo.\n");
   list_running();
-  printf("Chat http://127.0.0.1:3000 | LiteLLM http://127.0.0.1:4000/ui (claves: gufo-stack keys)\n");
+  if (want_chat)
+    printf("Chat http://127.0.0.1:3000 | LiteLLM http://127.0.0.1:4000/ui (claves: gufo-stack keys)\n");
+  else
+    printf("LiteLLM http://127.0.0.1:4000/ui (claves: gufo-stack keys); "
+           "chat apagado (gufo-stack chat on)\n");
   for (i = 0; i < nsel; i++) free(sel[i].id);
   free(sel);
 }
@@ -1400,11 +1454,37 @@ static void cmd_remove(const char *m) {
   printf("Detenido: %s\n", m);
 }
 
+/* saca la URL trycloudflare de una linea de registro; NULL si no la tiene.
+ * (evita filtrar con grep: se recorre el texto y se valida el dominio) */
+static char *extract_tunnel_url(const char *line) {
+  const char *p = line;
+  while ((p = strstr(p, "https://")) != NULL) {
+    const char *start = p;
+    p += 8;
+    while (isalnum((unsigned char)*p) || *p == '-') p++;
+    if (strncasecmp(p, ".trycloudflare.com", 18) == 0) {
+      size_t len = (size_t)((p + 18) - start);
+      char *url = malloc(len + 1);
+      if (!url) die("memoria agotada");
+      memcpy(url, start, len);
+      url[len] = 0;
+      return url;
+    }
+  }
+  return NULL;
+}
+
 static void cmd_share(const char *what) {
   const char *name = "stack-webui";
   int inner = 8080;
   char *token;
-  if (what && strcmp(what, "api") == 0) {
+  int api = what && strcmp(what, "api") == 0;
+  if (!api && !chat_on()) {
+    /* con el chat apagado, `share` sin destino publica la API por defecto */
+    printf("El chat esta apagado; publico la API (LiteLLM) en su lugar.\n");
+    api = 1;
+  }
+  if (api) {
     name = "stack-litellm";
     inner = 4000;
   } else {
@@ -1448,20 +1528,13 @@ static void cmd_share(const char *what) {
     char *url = NULL;
     int i;
     for (i = 0; i < 30 && !url; i++) {
-      char *cmd = xasprintf(
-        "podman logs stack-tunnel 2>&1 | "
-        "grep -o 'https://[a-z0-9.-]*\\.trycloudflare\\.com' | head -1 || true");
-      FILE *f = popen(cmd, "r");
-      char buf[256];
+      FILE *f = popen("podman logs stack-tunnel 2>&1", "r");
+      char buf[512];
       if (f) {
-        if (fgets(buf, sizeof buf, f)) {
-          size_t l = strlen(buf);
-          while (l && (buf[l - 1] == '\n' || buf[l - 1] == '\r')) buf[--l] = 0;
-          if (*buf) url = xstrdup(buf);
-        }
+        while (!url && fgets(buf, sizeof buf, f))
+          url = extract_tunnel_url(buf);
         pclose(f);
       }
-      free(cmd);
       if (!url) sleep_s(2);
     }
     if (!url) die("no llego la URL: podman logs stack-tunnel");
@@ -1484,7 +1557,8 @@ static void cmd_down(void) {
     free(u);
   }
   free_lines(lines, n);
-  run("systemctl --user stop stack-webui stack-litellm stack-gufo stack-db");
+  run("systemctl --user stop stack-webui >/dev/null 2>&1 || true");
+  run("systemctl --user stop stack-litellm stack-gufo stack-db");
   printf("Detenido.\n");
   list_running();
 }
@@ -1630,10 +1704,38 @@ static void cmd_autostart(const char *what) {
   free(path);
 }
 
+/* enciende o apaga el chat (Open WebUI) sin pasar por el menu de `up` */
+static void cmd_chat(const char *what) {
+  int on;
+  if (!what || !*what) die_usage("chat", "chat on|off");
+  if (strcmp(what, "on") == 0) on = 1;
+  else if (strcmp(what, "off") == 0) on = 0;
+  else die("uso: gufo-stack chat on|off");
+  if (!on) {
+    run("systemctl --user stop stack-webui >/dev/null 2>&1 || true");
+    run("systemctl --user disable stack-webui >/dev/null 2>&1 || true");
+  }
+  set_chat(on);
+  write_units();
+  if (on) {
+    if (strcmp(state_of("stack-litellm"), "activo") == 0) {
+      run("systemctl --user restart stack-webui");
+      if (!wait_url("http://127.0.0.1:3000/health", 900))
+        die("Open WebUI no arranco: gufo-stack logs webui");
+      printf("Chat activo: http://127.0.0.1:3000\n");
+    } else {
+      printf("Chat activado; se levantara con el proximo up.\n");
+    }
+  } else {
+    printf("Chat desactivado: no se levanta con up ni con autostart.\n");
+  }
+}
+
 static void usage(void) {
   puts(
-"gufo-stack                     elegir modelos y contexto (o: up all | <id>[:128k]...)\n"
+"gufo-stack                     elegir modelos, contexto y chat (o: up all | <id>[:128k]...)\n"
 "gufo-stack up -c 64k <id>...   mismo contexto para todos\n"
+"gufo-stack chat on|off         encender/apagar el chat (Open WebUI)\n"
 "gufo-stack down | status | logs [gufo|litellm|webui|db]\n"
 "gufo-stack models [--registry] listar modelos (oficiales y propios)\n"
 "gufo-stack install <id>        descargar un modelo\n"
@@ -1706,6 +1808,7 @@ int main(int argc, char **argv) {
   STATE = xasprintf("%s/model", HERE);
   EXTRA = xasprintf("%s/extra", HERE);
   CTXFILE = xasprintf("%s/contexts", HERE);
+  CHATFILE = xasprintf("%s/chat", HERE);
   {
     const char *home = getenv("HOME");
     const char *gm = getenv("GUFO_MODELS");
@@ -1733,6 +1836,7 @@ int main(int argc, char **argv) {
     printf("Ya no es publico.\n");
   } else if (!strcmp(cmd, "keys")) cmd_keys();
   else if (!strcmp(cmd, "autostart")) cmd_autostart(argc > 2 ? argv[2] : NULL);
+  else if (!strcmp(cmd, "chat")) cmd_chat(argc > 2 ? argv[2] : NULL);
   else usage();
   return 0;
 }

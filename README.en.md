@@ -61,6 +61,10 @@ model), `a` for all, or Enter to cancel. The ones you do not pick are stopped.
 If no model is installed, it tells you how to download one. With `autostart`,
 the last selection starts at login without asking.
 
+The menu also asks whether to start the chat (Open WebUI); the answer is
+remembered (file `chat`) and menu-less `up` runs and `autostart` respect it.
+To change it without opening the menu: `gufo-stack chat on|off`.
+
 The first account created in the chat becomes the admin.
 The LiteLLM username and keys are shown with `gufo-stack keys`.
 
@@ -227,12 +231,13 @@ value or long conversations will fail.
 
 ## Sharing over Cloudflare
 
-    gufo-stack share         # publish the chat
+    gufo-stack share         # publish the chat; if it is off, publishes the API
     gufo-stack share api     # publish LiteLLM (API and /ui dashboard)
     gufo-stack unshare       # cut public access
 
 - Each `share` creates a temporary `*.trycloudflare.com` address.
 - There is **a single tunnel**: `share api` replaces the chat one, and vice versa.
+- If the chat is off, plain `share` publishes the API (see `chat on|off`).
 - Before publishing, create your admin account in the chat.
 - Chat sign-up is closed: other accounts are created from the admin panel.
 - On the API, do not share the master key: create one key per person or
@@ -308,6 +313,7 @@ image sending, OpenCode tools and conversations that fill the context.
 | `.env` | **secrets**: do not share |
 | `db.env`, `litellm.env`, `webui.env`, `litellm.yaml` | regenerate themselves; do not edit |
 | `model`, `extra` | main model and extra instances |
+| `chat` | whether the chat (Open WebUI) starts (`on`/`off`) |
 | `~/.config/containers/systemd/stack*` | generated services |
 | `~/gufo/models` | downloaded models |
 | `stack-db`, `stack-webui` volumes | LiteLLM and chat data |

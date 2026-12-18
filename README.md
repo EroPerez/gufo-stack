@@ -62,6 +62,10 @@ En el menú, escribe los números separados por espacio (el primero es el princi
 modelo instalado, te indica cómo descargar uno. Con `autostart`, al iniciar sesión se
 levanta la última selección sin preguntar.
 
+El menú también pregunta si levanta el chat (Open WebUI); la respuesta queda guardada
+(archivo `chat`) y los `up` sin menú y `autostart` la respetan. Para cambiarla sin abrir
+el menú: `gufo-stack chat on|off`.
+
 La primera cuenta que se crea en el chat es la administradora.
 El usuario y las claves de LiteLLM se ven con `gufo-stack keys`.
 
@@ -226,12 +230,13 @@ baja ese valor o las conversaciones largas fallarán.
 
 ## Compartir por Cloudflare
 
-    gufo-stack share         # publica el chat
+    gufo-stack share         # publica el chat; si está apagado, publica la API
     gufo-stack share api     # publica LiteLLM (API y panel /ui)
     gufo-stack unshare       # cortar el acceso público
 
 - Cada `share` crea una dirección temporal `*.trycloudflare.com`.
 - Hay **un solo túnel**: `share api` sustituye al del chat, y viceversa.
+- Si el chat está apagado, `share` sin destino publica la API (ver `chat on|off`).
 - Antes de publicar, crea tu cuenta de administrador en el chat.
 - El registro del chat está cerrado: las demás cuentas se crean desde su panel de administración.
 - En la API, no compartas la clave maestra: crea una clave por persona o aplicación
@@ -305,6 +310,7 @@ envío de imágenes, herramientas de OpenCode y conversaciones que llenen el con
 | `.env` | **secretos**: no lo compartas |
 | `db.env`, `litellm.env`, `webui.env`, `litellm.yaml` | se regeneran solos; no los edites |
 | `model`, `extra` | modelo principal e instancias adicionales |
+| `chat` | si el chat (Open WebUI) se levanta o no (`on`/`off`) |
 | `~/.config/containers/systemd/stack*` | servicios generados |
 | `~/gufo/models` | modelos descargados |
 | volúmenes `stack-db`, `stack-webui` | datos de LiteLLM y del chat |
