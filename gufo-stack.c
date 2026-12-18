@@ -507,6 +507,8 @@ static long dir_size(const char *path) { /* tamaño total, sin seguir symlinks *
   long total = 0;
   if (!d) return 0;
   while ((e = readdir(d)) != NULL) {
+    /* sin saltar "." y ".." esto recursa hasta el infinito */
+    if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
     char *child = xasprintf("%s/%s", path, e->d_name);
     struct stat st;
     if (!lstat(child, &st)) {
@@ -1524,9 +1526,11 @@ static void cmd_models_custom(void) {
     static const char *skip_prefixes[] = {
       "blobs", "downloads", "embeddinggemma", "qwen3-asr", "qwen3-tts",
       "qwen3-reranker", "qwen-image", "minimax-h3", NULL};
-    char *child = xasprintf("%s/%s", MODELS, e->d_name);
+    char *child;
     struct stat st;
     int skip = 0, k;
+    if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    child = xasprintf("%s/%s", MODELS, e->d_name);
     for (k = 0; skip_prefixes[k]; k++)
       if (has_prefix(e->d_name, skip_prefixes[k])) { skip = 1; break; }
     if (!skip && !lstat(child, &st) && S_ISDIR(st.st_mode) && !is_gufo_model(e->d_name))
