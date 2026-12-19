@@ -1,0 +1,106 @@
+# strix-serve: ejemplo de configuracion
+#
+# Copia este archivo a ~/.config/strix-serve/config.toml y ajustalo.
+#   mkdir -p ~/.config/strix-serve
+#   cp config.example.toml ~/.config/strix-serve/config.toml
+#
+# Orden de precedencia: flags de la CLI > [profiles.*] > [engines.*] > [defaults].
+
+[defaults]
+engine = "gufo"              # motor por defecto: gufo | halogen
+host = "0.0.0.0"             # direccion publicada en el host
+port = 8080                  # puerto por defecto de la API OpenAI
+ctx = 262144                 # contexto por defecto en tokens
+models_dir = "~/gufo/models" # modelos de Gufo (montados en /models)
+runtime = "auto"             # auto | podman | docker | native
+health_timeout = 600         # segundos maximos esperando el arranque
+health_interval = 3          # segundos entre sondeos del healthcheck
+stop_timeout = 30            # gracia antes de matar el proceso al parar
+npu = false                  # usar la NPU XDNA (solo halogen)
+
+# ------------------------------------------------------------------ motores
+# Cada motor define imagen (o binario), la plantilla del comando, los
+# dispositivos que necesita y por donde se comprueba que esta listo.
+# Placeholders disponibles en command/env: {model} {host} {port} {ctx}
+# {quant} {models_dir} {mount} {engine}. {models_dir} es la ruta del host
+# y {mount} el punto de montaje dentro del contenedor (/models).
+
+[engines.gufo]
+image = "ghcr.io/gufo-org/toolboxes/gufo-runtime:latest"
+binary = "gufo"                      # para --runtime native
+command = [
+  "serve", "--host", "{host}", "--port", "{port}",
+  "llm", "--model", "{model}", "--context", "{ctx}",
+]
+container_port = 8080                # puerto dentro del contenedor
+devices = ["/dev/kfd", "/dev/dri"]
+# GUFO_MODELS_DIR lo fija strix-serve segun el runtime (montaje o ruta real);
+# anade aqui solo variables extra.
+env = {}
+models_mount = "/models"
+models_readonly = true               # Gufo solo lee los pesos
+ready_paths = ["/ready", "/v1/models"]
+health_paths = ["/v1/models"]
+timeout_start = 600
+
+[engines.halogen]
+# Imagen cerrada de peonist-ai: kernels para gfx1151 y una familia de
+# modelos (Qwen3.8-Flash-Next y derivados en formato .hgn).
+image = "ghcr.io/peonist-ai/halogen-flash-server:0.23.9"
+binary = "halogen"
+# La imagen no acepta argumentos: el modelo entra por entorno
+# (HALOGEN_DOWNLOAD/HALOGEN_CHECKPOINT, lo elige strix-serve solo).
+command = []
+container_port = 8731                # el servidor escucha siempre en 8731
+devices = ["/dev/kfd", "/dev/dri", "/dev/accel/accel0"]
+models_dir = "~/halogen-models"      # directorio propio de Halogen
+models_mount = "/models"
+models_readonly = false              # el primer arranque descarga los pesos
+ready_paths = ["/health", "/v1/models"]
+health_paths = ["/v1/models"]
+npu = false                          # activar con --npu o npu=true en perfil
+model_size_gib = 113.0               # pesos de Flash-Next (referencia)
+timeout_start = 900                  # la primera vez descarga ~113 GiB
+
+# ----------------------------------------------------------------- perfiles
+# Preajustes por modelo/motor: strix-serve up --profile <nombre>
+# Sin flags adicionales, el perfil aporta motor, modelo, contexto y puerto.
+
+[profiles.qwen-coder]
+engine = "gufo"
+model = "qwen4-35b-a3b-q4"
+ctx = 32768                          # contexto corto para codigo
+port = 8080
+# extra_args = ["--speculative", "dflash2"]  # normalmente lo anade solo
+
+[profiles.qwen-long]
+engine = "gufo"
+model = "qwen27-q4"
+ctx = 262144                         # maximo que carga Gufo para este modelo
+port = 8081
+
+[profiles.halogen-flash]
+engine = "halogen"
+model = "peonist-ai/halogen-qwen3.8-flash-next"  # repo: se descarga al inicio
+ctx = 131072
+port = 8080
+model_size_gib = 113.0
+
+[profiles.halogen-flash-npu]
+# Flash-Next en la GPU + modelos pequenos (embeddings, reranking, guardias)
+# en la NPU XDNA, todos tras el mismo puerto.
+engine = "halogen"
+model = "peonist-ai/halogen-qwen3.8-flash-next"
+ctx = 131072
+port = 8080
+npu = true
+model_size_gib = 120.0
+env = { HALOGEN_NPU_MODELS = "decider-0.8b,qwen3-embedding-0.6b,qwen3-reranker-0.6b,qwen3guard-gen-0.6b,qwen3.5-2b" }
+
+[profiles.halogen-qwen27]
+# Checkpoint .hgn local (sin descarga): pon el fichero en ~/halogen-models
+engine = "halogen"
+model = "qwen38-27b-ht4.hgn"
+ctx = 131072
+port = 8080
+model_size_gib = 27.0

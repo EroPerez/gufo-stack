@@ -12,6 +12,15 @@ lan
 *.bak
 contexts
 contexts.tmp
+# Estado de strix-serve (mismo directorio que gufo-stack)
+engine
+npu
+port
+served
+halo-model
+components
+profiles
+.unit
 # Depuracion de cosmocc
 *.elf
 *.com.dbg
