@@ -52,5 +52,67 @@ _gufo_stack() {
                 decide diagnose extension model help ;;
   esac
 }
+# Autocompletado de zsh para strix-serve (gufo-stack y halogen)
+_strix_serve() {
+  local dir="$HOME/gufo/stack" models="${GUFO_MODELS:-$HOME/gufo/models}"
+  local -a cmds installed extra perfiles
+  installed=( $models/*(N/:t) )
+  installed=( ${installed:#(blobs|downloads|embeddinggemma*|qwen3-asr|qwen3-tts|qwen3-reranker*|qwen-image*|minimax-h3)} )
+  [[ -f $dir/extra ]] && extra=( ${(f)"$(awk 'NF{print $1}' $dir/extra)"} )
+  [[ -f $dir/profiles ]] && perfiles=( ${(f)"$(awk 'NF{print $1}' $dir/profiles)"} )
+
+  if (( CURRENT == 2 )); then
+    cmds=(
+      'up:elegir y levantar modelos (o --halogen)'
+      'down:detener todo'
+      'status:motor, contenedores y modelos'
+      'ps:modelos levantados y puertos'
+      'metrics:tok/s, KV y drafter por instancia'
+      'doctor:comprobaciones de la maquina'
+      'logs:ver registros'
+      'models:listar modelos'
+      'install:descargar un modelo'
+      'use:cambiar el modelo principal'
+      'add:levantar otro modelo a la vez'
+      'remove:detener una instancia adicional'
+      'rm:borrar un modelo del disco'
+      'component:encender o apagar piezas del stack'
+      'profile:perfiles de arranque'
+      'profiles:perfiles de arranque'
+      'gufo:cualquier comando de gufo con GPU'
+      'share:publicar por Cloudflare'
+      'unshare:cortar el acceso publico'
+      'keys:ver usuario y claves de LiteLLM'
+      'chat:encender o apagar el chat (Open WebUI)'
+      'lan:compartir en la red local (o solo localhost)'
+      'autostart:arrancar al iniciar sesion'
+      'help:ayuda'
+    )
+    _describe 'comando' cmds
+    return
+  fi
+
+  case $words[2] in
+    up)      compadd -- ${installed:|words}
+             (( CURRENT == 3 )) && compadd -- all --halogen --gufo --npu --port \
+               --profile --halo-model --ctx -c --chat --no-chat --dry-run --force ;;
+    use|add) (( CURRENT == 3 )) && compadd -- $installed ;;
+    rm)      (( CURRENT == 3 )) && compadd -- $installed ;;
+    remove)  (( CURRENT == 3 )) && compadd -- $extra ;;
+    install) (( CURRENT == 3 )) && compadd -- qwen27-q4 qwen27-q8 qwen4-35b-a3b-q4 qwen4-35b-a3b-q8 \
+               inkling-2-mini flash-next-q4 deepseek41 ;;
+    profile|profiles) (( CURRENT == 3 )) && compadd -- list add rm $perfiles ;;
+    component) (( CURRENT == 3 )) && compadd -- litellm webui db tunnel ;;
+    share)   (( CURRENT == 3 )) && compadd -- api ;;
+    autostart) (( CURRENT == 3 )) && compadd -- on off ;;
+    chat)    (( CURRENT == 3 )) && compadd -- on off ;;
+    lan)     (( CURRENT == 3 )) && compadd -- on off ;;
+    logs)    (( CURRENT == 3 )) && compadd -- gufo halogen litellm webui db tunnel gufo-${^extra//[^A-Za-z0-9]/-} ;;
+    models)  compadd -- --registry ;;
+    gufo)    compadd -- serve prompt chat bench eval video transcribe speak \
+                decide diagnose extension model help ;;
+  esac
+}
 (( $+functions[compdef] )) || { autoload -Uz compinit && compinit }
 compdef _gufo_stack gufo-stack
+compdef _strix_serve strix-serve

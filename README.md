@@ -10,6 +10,11 @@ Funciona con Podman (servicios Quadlet de tu usuario) en un PC con AMD Strix Hal
 [Cosmopolitan](https://github.com/jart/cosmopolitan)) genera la configuración y
 controla todo.
 
+> **`strix-serve.exe` es el que se mantiene.** Es este mismo stack con dos
+> motores de inferencia (Gufo y Halogen), piezas opcionales y `doctor`; mismo
+> estado y mismos units, así que puede sustituir a `gufo-stack`. Ver
+> [strix-serve](#strix-serve).
+
 ## Direcciones
 
 | Qué | Dónde |
@@ -45,12 +50,14 @@ A través de LiteLLM (4000) no importa el puerto: se pide el modelo por nombre, 
 En `~/.zshrc`:
 
     alias gufo-stack="$HOME/gufo/stack/gufo-stack.exe"
+    alias strix-serve="$HOME/gufo/stack/strix-serve.exe"
     source "$HOME/gufo/stack/completion.zsh"
 
 Abre una terminal zsh nueva (o ejecuta `source ~/.zshrc` estando en zsh). Entonces
 `gufo-stack <Tab>` propone los comandos, y `gufo-stack use <Tab>`, `add`, `remove`, `logs`…
-proponen los modelos. En los ejemplos de abajo, `gufo-stack` es el binario
-compilado.
+proponen los modelos. `strix-serve <Tab>` propone los suyos (además de `doctor`,
+`component` y `profile`, y las opciones de `up`). En los ejemplos de abajo,
+`gufo-stack` es el binario compilado.
 
 ## Empezar
 
@@ -322,12 +329,123 @@ Son pruebas sueltas con preguntas distintas, no un benchmark: sirven de orientac
 **Sin probar:** arranque tras reiniciar el PC, `autostart`, túnel con dominio propio,
 envío de imágenes, herramientas de OpenCode y conversaciones que llenen el contexto.
 
+`strix-serve` sí se probó de punta a punta con Gufo (`up`, `down`, `status`, `ps`,
+`metrics`, `doctor`, `component`, `profiles` y peticiones directas y a través de
+LiteLLM). Halogen solo con `--dry-run` y `doctor`: la primera vez descarga ~118 GiB.
+
+## strix-serve
+
+`strix-serve.exe` es el mismo stack, con **dos motores de inferencia** y piezas
+opcionales. Comparte estado y units con `gufo-stack` (misma carpeta y mismos
+`~/.config/containers/systemd/stack*`), así que puedes usar los dos y el que
+levantes a mano es el que encuentra el otro.
+
+| Motor | Imagen | Pesos | Notas |
+|---|---|---|---|
+| `gufo` | `ghcr.io/gufo-org/toolboxes/gufo-runtime:latest` | `.gguf` en `~/gufo/models` | el de siempre; admite varias instancias |
+| `halogen` | `ghcr.io/peonist-ai/halogen-flash-server:0.23.9` | `.hgn` en `~/halogen-models` | Qwen3.8-Flash-Next y derivados; **un solo proceso** |
+
+### Empezar
+
+    alias strix-serve="$HOME/gufo/stack/strix-serve.exe"
+    strix-serve doctor                    # comprobaciones de la máquina
+    strix-serve up                        # repite el motor y modelo de la última vez
+    strix-serve up                        # con gufo activo, abre el menú de modelos
+    strix-serve up qwen4-35b-a3b-q4       # gufo con ese modelo
+    strix-serve up --halogen              # halogen; la 1ª vez descarga ~118 GiB
+    strix-serve status | ps | metrics
+    strix-serve down
+
+### Los dos motores
+
+Solo puede haber uno a la vez: comparten la GPU y la memoria unificada. `up`
+detecta quién la ocupa (también un `gufo-stack` levantado a mano), lo para y
+arranca el motor pedido. Si otro proceso tiene abierto `/dev/kfd`, lo lista y
+pregunta; sin terminal hace falta `--force`.
+
+- `up --halogen [repo_o_fichero]`: el modelo es un repo de Hugging Face (se
+  descarga en `~/halogen-models`) o un `.hgn` que ya esté ahí.
+- `up --halogen --npu`: además sirve modelos pequeños en la NPU (`decider-0.8b`,
+  embeddings, reranker, guardia…) tras el mismo puerto. Exige el reloj de
+  fábrica sostenido (unidad `halogen-fabric-clock`); `doctor --npu` lo comprueba.
+- `up <modelo>` vuelve a Gufo. `use` y `add` solo existen con Gufo.
+
+**Con Halogen no se puede levantar más de un proceso a la vez.** El servidor se
+queda con la GPU y la memoria unificada (los pesos de Flash-Next ocupan ~68 GiB
+fijados en RAM), así que no hay instancia adicional ni segundo motor: `add` lo
+impide y `up --halogen` suelta las instancias de Gufo que hubiera. Si quieres
+varios modelos a la vez, usa Gufo (`up qwen4-35b-a3b-q4 qwen27-q4`).
+
+Halogen escucha en 8731 dentro del contenedor y se publica en el puerto del
+stack (8080), así que LiteLLM y el chat no se enteran del cambio. El nombre con
+que aparece en la API es el que reporta el propio servidor
+(`halogen-qwen3.8-flash-next`); `up` lo lee de `/v1/models` y se lo pasa a
+LiteLLM. La primera vez tarda: descarga los pesos y luego carga ~68 GiB.
+
+### Componentes opcionales
+
+Además del motor, el stack son cuatro piezas; cualquiera se apaga:
+
+    strix-serve component             # estado de las cuatro
+    strix-serve component webui off   # sin chat
+    strix-serve component litellm off
+    strix-serve component db off      # LiteLLM arranca sin claves guardadas
+    strix-serve component tunnel off  # sin Cloudflare
+
+Apagar `litellm` desactiva también el chat (no tiene adónde apuntar).
+
+### Perfiles
+
+    strix-serve profiles add rapido gufo qwen4-35b-a3b-q4 32768
+    strix-serve profiles add flash halogen peonist-ai/halogen-qwen3.8-flash-next 262144
+    strix-serve profiles              # listar
+    strix-serve up --profile rapido
+
+Cada línea del archivo `profiles`: `nombre motor modelo ctx npu puerto`, con `-`
+para lo que no lleve.
+
+### Opciones de up
+
+| Opción | Qué hace |
+|---|---|
+| `-c, --ctx 128k` | contexto (admite `32k`, `1m`, `262144`) |
+| `--port 8081` | puerto de la API del motor principal |
+| `--halogen` / `--gufo` | elige motor |
+| `--npu` | modelos pequeños en la NPU (solo Halogen) |
+| `--halo-model <m>` | repo de HF o `.hgn` de Halogen |
+| `--chat` / `--no-chat` | fuerza el chat sin abrir el menú |
+| `--dry-run` | imprime la unidad Quadlet generada y no levanta nada |
+| `--force`, `--yes` | no pregunta: libera la GPU aunque haga falta matar procesos |
+
+### doctor
+
+`strix-serve doctor` comprueba sin levantar nada: `/dev/kfd` y permisos, grupos
+`render`/`video`, nodos de render, GTT y carve-out de VRAM, límite TTM, RAM
+disponible y si el modelo cabe, NPU (`accel0`, `amdxdna`, IOMMU, reloj de
+fábrica), podman, puerto, SELinux (`container_use_devices`), `memlock` y el
+enlace con LiteLLM. Sale con 1 si hay algún `[error]`.
+
+### Estado y diferencias con gufo-stack
+
+- Mismo estado en la misma carpeta (`model`, `extra`, `contexts`, `chat`, `lan`)
+  más `engine`, `npu`, `port`, `served`, `halo-model`, `components` y `profiles`.
+- `up` sin argumentos repite el motor de la última vez; con Gufo activo abre el
+  menú, como antes.
+- Correcciones heredadas: `installed()` ya no lista `.` y `..` como modelos, y
+  la parada de units va una a una (con varias en el mismo `systemctl`, una unit
+  inexistente aborta la cola entera).
+- El prototipo en Python está en `strix-serve/`: referencia de comportamiento,
+  sin mantener.
+
 ## Archivos
 
 | Ruta | Contenido |
 |---|---|
-| `gufo-stack.exe` | el stack en un solo archivo, compilado con [Cosmopolitan](https://github.com/jart/cosmopolitan): corre en Linux, Windows y macOS sin dependencias. El alias `gufo-stack` de zsh apunta aquí |
+| `strix-serve.exe` | el stack con dos motores (Gufo y Halogen), mismo formato Cosmopolitan. Es el que se mantiene: [strix-serve](#strix-serve) |
+| `strix-serve.c` | fuente de `strix-serve.exe`. Recompilar: `cosmocc -O2 -o strix-serve.exe strix-serve.c` |
+| `gufo-stack.exe` | el stack original, un solo archivo: corre en Linux, Windows y macOS sin dependencias. El alias `gufo-stack` de zsh apunta aquí |
 | `gufo-stack.c` | fuente de `gufo-stack.exe`. Recompilar: `cosmocc -O2 -o gufo-stack.exe gufo-stack.c` (toolchain instalada en `~/.local/opt/cosmocc`, en el PATH; descarga en <https://github.com/jart/cosmopolitan/releases>) |
+| `strix-serve/` | prototipo en Python de `strix-serve` (referencia, sin mantener) |
 | `tools/gguf_fix_dims.py` | parchea la cabecera de GGUF con tensores 4D (ver [modelos propios](#modelos-propios-no-vienen-de-gufo-stack-install)) |
 | `completion.zsh` | autocompletado de zsh |
 | `contexts` | contexto recordado de cada modelo |
@@ -336,6 +454,9 @@ envío de imágenes, herramientas de OpenCode y conversaciones que llenen el con
 | `model`, `extra` | modelo principal e instancias adicionales |
 | `chat` | si el chat (Open WebUI) se levanta o no (`on`/`off`) |
 | `lan` | si los puertos se publican en la red local o solo en localhost (`on`/`off`) |
+| `engine`, `halo-model`, `served`, `npu`, `port` | estado de strix-serve: motor, modelo de Halogen, nombre servido, NPU y puerto |
+| `components`, `profiles` | qué piezas del stack están encendidas y los perfiles de arranque |
 | `~/.config/containers/systemd/stack*` | servicios generados |
 | `~/gufo/models` | modelos descargados |
+| `~/halogen-models` | pesos de Halogen (se descargan en el primer arranque) |
 | volúmenes `stack-db`, `stack-webui` | datos de LiteLLM y del chat |
