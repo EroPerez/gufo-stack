@@ -1,7 +1,14 @@
 # Autocompletado de zsh para gufo-stack
 [ -n "${ZSH_VERSION:-}" ] || return 0
 _gufo_stack() {
-  local dir="$HOME/gufo/stack" models="${GUFO_MODELS:-$HOME/gufo/models}"
+  # estado y modelos: instalacion nueva (~/.strix-serve) o repo antiguo
+  local root="${STRIX_SERVE_HOME:-$HOME/.strix-serve}" dir models
+  dir="$root/state"; [[ -d $dir ]] || dir="$HOME/gufo/stack"
+  models="${GUFO_MODELS:-}"
+  if [[ -z $models ]]; then
+    models="$root/engines/gufo/models"
+    [[ -d $models ]] || models="$HOME/gufo/models"
+  fi
   local -a cmds installed extra
   installed=( $models/*(N/:t) )
   installed=( ${installed:#(blobs|downloads|embeddinggemma*|qwen3-asr|qwen3-tts|qwen3-reranker*|qwen-image*|minimax-h3)} )
@@ -54,7 +61,14 @@ _gufo_stack() {
 }
 # Autocompletado de zsh para strix-serve (gufo-stack y halogen)
 _strix_serve() {
-  local dir="$HOME/gufo/stack" models="${GUFO_MODELS:-$HOME/gufo/models}"
+  # estado y modelos: instalacion nueva (~/.strix-serve) o repo antiguo
+  local root="${STRIX_SERVE_HOME:-$HOME/.strix-serve}" dir models
+  dir="$root/state"; [[ -d $dir ]] || dir="$HOME/gufo/stack"
+  models="${GUFO_MODELS:-}"
+  if [[ -z $models ]]; then
+    models="$root/engines/gufo/models"
+    [[ -d $models ]] || models="$HOME/gufo/models"
+  fi
   local -a cmds installed extra perfiles
   installed=( $models/*(N/:t) )
   installed=( ${installed:#(blobs|downloads|embeddinggemma*|qwen3-asr|qwen3-tts|qwen3-reranker*|qwen-image*|minimax-h3)} )

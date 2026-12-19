@@ -10,8 +10,60 @@ con [Cosmopolitan](https://github.com/jart/cosmopolitan): genera la
 configuración y controla todo.
 
 > Sustituye a [`gufo-stack`](#gufo-stack-el-original): mismos comandos, mismo
-> estado y mismas units, con dos motores y piezas opcionales. Los dos pueden
-> convivir en la misma carpeta.
+> estado y mismas units, con dos motores y piezas opcionales.
+
+## Instalar
+
+Desde la carpeta del repo:
+
+    ./install.sh              # instala en ~/.strix-serve
+
+Opciones: `--home DIR` (otro destino), `--no-start` (no relanzar el stack al
+terminar), `--no-shell` (no tocar `~/.zshrc`) y `--yes` (no preguntar).
+
+Qué hace:
+
+1. copia el binario a `~/.strix-serve/bin/strix-serve` (si no hay binario, lo
+   compila con `cosmocc`);
+2. crea el árbol de directorios;
+3. **mueve** los modelos que hubiera (`~/gufo/models`, `~/halogen-models`) a la
+   carpeta de cada motor —se mueven, no se enlazan: podman no sigue enlaces
+   simbólicos en los orígenes de los volúmenes—;
+4. copia el estado y los secretos a `state/`;
+5. crea la configuración de cada motor si no existe;
+6. añade el alias y el autocompletado a `~/.zshrc`;
+7. si el stack estaba corriendo, lo para, lo vuelve a levantar con las rutas
+   nuevas y pasa el `doctor`.
+
+Puedes reejecutarlo cuando quieras: lo que ya está en su sitio no se pisa.
+
+### Dónde vive cada cosa
+
+    ~/.strix-serve/
+    ├── bin/strix-serve          el binario
+    ├── bin/completion.zsh       autocompletado de zsh
+    ├── state/                   estado y secretos del stack
+    │   ├── .env  litellm.yaml  db.env  litellm.env  webui.env
+    │   └── model  extra  contexts  chat  lan  autostart
+    │       engine  port  npu  served  halo-model  components  profiles
+    └── engines/
+        ├── gufo/
+        │   ├── models/          los GGUF
+        │   └── config           KEY=VALUE, se inyecta al contenedor
+        └── halogen/
+            ├── models/          los .hgn
+            └── config           KEY=VALUE (HALOGEN_CTX, HALOGEN_API_KEY…)
+
+`STRIX_SERVE_HOME` cambia la carpeta de instalación (por defecto
+`~/.strix-serve`).
+
+La **configuración de cada motor** son líneas `KEY=VALUE` (una por línea, `#`
+para comentarios) que strix-serve pasa al contenedor al levantarlo. Van después
+de lo que fija la propia herramienta, así que mandan ellas:
+
+    # ~/.strix-serve/engines/halogen/config
+    HALOGEN_CTX=262144
+    HALOGEN_KV_POOL_POSITIONS=524288
 
 ## Direcciones
 
@@ -49,10 +101,10 @@ Para cambiar el puerto del motor principal: `strix-serve up --port 8081`.
 
 ## Alias y autocompletado (zsh)
 
-En `~/.zshrc`:
+`install.sh` ya lo deja configurado. A mano, en `~/.zshrc`:
 
-    alias strix-serve="$HOME/gufo/stack/strix-serve.exe"
-    source "$HOME/gufo/stack/completion.zsh"
+    alias strix-serve="$HOME/.strix-serve/bin/strix-serve"
+    source "$HOME/.strix-serve/bin/completion.zsh"
 
 Abre una terminal zsh nueva (o ejecuta `source ~/.zshrc` estando en zsh).
 Entonces `strix-serve <Tab>` propone los comandos, y `strix-serve use <Tab>`,
@@ -61,7 +113,6 @@ Entonces `strix-serve <Tab>` propone los comandos, y `strix-serve use <Tab>`,
 
 ## Empezar
 
-    cd ~/gufo/stack
     strix-serve doctor       # comprueba la máquina antes de nada
     strix-serve up           # levanta el motor y modelo de la última vez
     strix-serve status       # qué está corriendo
@@ -79,7 +130,8 @@ principal), `a` para todos o Enter para cancelar. Los que no elijas se detienen.
 Si no hay ningún modelo instalado, te indica cómo descargar uno. El menú
 también pregunta si levanta el chat (Open WebUI); la respuesta queda guardada
 (archivo `chat`) y los `up` sin menú la respetan. Para cambiarla sin abrir el
-menú: `strix-serve chat on|off` (o `--chat`/`--no-chat` en cada `up`).
+menú: `strix-serve chat on|off` (o `--chat`/`--no-chat` en cada `up`). La
+respuesta queda guardada en `state/chat`.
 
 La primera cuenta que se crea en el chat es la administradora. El usuario y las
 claves de LiteLLM se ven con `strix-serve keys`.
@@ -94,7 +146,7 @@ Tras reiniciar el PC hay que ejecutar `strix-serve up`, salvo que actives
 | `gufo` | `ghcr.io/gufo-org/toolboxes/gufo-runtime:latest` | `.gguf` en `~/gufo/models` | el de siempre; admite varias instancias |
 | `halogen` | `ghcr.io/peonist-ai/halogen-flash-server:0.23.9` | `.hgn` en `~/halogen-models` | Qwen3.8-Flash-Next y derivados; **un solo proceso** |
 
-El motor activo se guarda en el archivo `engine`. `up` sin modelo repite el que
+El motor activo se guarda en `state/engine`. `up` sin modelo repite el que
 hubiera; `up <modelo>` vuelve a Gufo.
 
 ### Gufo
@@ -169,7 +221,7 @@ Preajustes de arranque (motor, modelo, contexto, NPU y puerto):
     strix-serve profiles rm rapido
     strix-serve up --profile rapido
 
-Cada línea del archivo `profiles`: `nombre motor modelo ctx npu puerto`, con `-`
+Cada línea de `state/profiles`: `nombre motor modelo ctx npu puerto`, con `-`
 para lo que no lleve. Las opciones de la CLI manda sobre el perfil.
 
 ## doctor
@@ -329,7 +381,7 @@ Sin menú:
     strix-serve up --halogen -c 131072                   # halogen (HALOGEN_CTX)
     strix-serve add qwen27-q4 32k
 
-El contexto se recuerda por modelo (archivo `contexts`); el de Halogen, en la
+El contexto se recuerda por modelo (`state/contexts`); el de Halogen, en la
 clave `halogen`. No se ha probado una conversación que llene 256k ni 1m.
 
 ## Opciones de up
@@ -362,7 +414,7 @@ host. `strix-serve ps` muestra la columna RED LOCAL con esas direcciones.
     strix-serve lan off    # volver a escuchar solo en 127.0.0.1
     strix-serve lan on     # volver a publicar en la red local
 
-- La elección queda guardada (archivo `lan`) y la respeta el próximo `up`;
+- La elección queda guardada (`state/lan`) y la respeta el próximo `up`;
   `lan on|off` además reinicia lo que esté corriendo para aplicarla en el momento.
 - Con firewalld activo hay que abrir los puertos para que conecten:
 
@@ -457,31 +509,34 @@ LiteLLM). Halogen solo con `--dry-run` y `doctor`.
 
 | Ruta | Contenido |
 |---|---|
-| `strix-serve.exe` | el stack en un solo archivo, compilado con [Cosmopolitan](https://github.com/jart/cosmopolitan): corre en Linux, Windows y macOS sin dependencias. El alias `strix-serve` de zsh apunta aquí |
+| `install.sh` | el instalador: crea `~/.strix-serve`, mueve los modelos, copia el estado, instala el binario y vuelve a levantar el stack |
 | `strix-serve.c` | fuente de `strix-serve.exe`. Recompilar: `cosmocc -O2 -o strix-serve.exe strix-serve.c` (toolchain instalada en `~/.local/opt/cosmocc`, en el PATH; descarga en <https://github.com/jart/cosmopolitan/releases>) |
+| `strix-serve.exe` | binario compilado; `install.sh` lo copia a `~/.strix-serve/bin/strix-serve` |
 | `strix-serve/` | prototipo en Python (referencia de comportamiento, sin mantener) |
 | `gufo-stack.exe`, `gufo-stack.c` | el stack original, con un solo motor (ver [gufo-stack](#gufo-stack-el-original)) |
 | `tools/gguf_fix_dims.py` | parchea la cabecera de GGUF con tensores 4D (ver [modelos propios](#modelos-propios-no-vienen-de-strix-serve-install)) |
 | `completion.zsh` | autocompletado de zsh (gufo-stack y strix-serve) |
-| `contexts` | contexto recordado de cada modelo |
-| `.env` | **secretos**: no lo compartas |
-| `db.env`, `litellm.env`, `webui.env`, `litellm.yaml` | se regeneran solos; no los edites |
-| `model`, `extra` | modelo principal e instancias adicionales |
-| `chat` | si el chat (Open WebUI) se levanta o no (`on`/`off`) |
-| `lan` | si los puertos se publican en la red local o solo en localhost (`on`/`off`) |
-| `engine`, `halo-model`, `served`, `npu`, `port` | estado de strix-serve: motor, modelo de Halogen, nombre servido, NPU y puerto |
-| `components`, `profiles` | qué piezas del stack están encendidas y los perfiles de arranque |
+| `~/.strix-serve/bin/` | el binario instalado y el autocompletado |
+| `~/.strix-serve/state/` | estado y secretos: `.env`, `litellm.yaml`, `db.env`, `litellm.env`, `webui.env`, `model`, `extra`, `contexts`, `chat`, `lan`, `autostart`, `engine`, `port`, `npu`, `served`, `halo-model`, `components`, `profiles` |
+| `~/.strix-serve/engines/gufo/` | `models/` (los GGUF) y `config` (su configuración) |
+| `~/.strix-serve/engines/halogen/` | `models/` (los `.hgn`) y `config` |
 | `~/.config/containers/systemd/stack*` | servicios generados |
-| `~/gufo/models` | modelos descargados |
-| `~/halogen-models` | pesos de Halogen (se descargan en el primer arranque) |
 | volúmenes `stack-db`, `stack-webui` | datos de LiteLLM y del chat |
 
 ## gufo-stack (el original)
 
 `gufo-stack.exe` es el mismo stack con un solo motor (Gufo). Se mantiene por
-compatibilidad, pero **strix-serve es el que se sigue desarrollando**: mismos
-comandos, mismo estado (`model`, `extra`, `contexts`, `chat`, `lan`) y mismas
-units, así que ambos pueden usarse en la misma carpeta y se encuentran.
+compatibilidad, pero **strix-serve es el que se sigue desarrollando**.
+
+Ojo después de pasar el instalador: los modelos se movieron a
+`~/.strix-serve/engines/gufo/models`, así que gufo-stack ya no los encuentra.
+Si lo usas, dile dónde están:
+
+    GUFO_MODELS="$HOME/.strix-serve/engines/gufo/models" gufo-stack up
+
+Además, `install.sh` **copió** (no movió) el estado a `~/.strix-serve/state/`,
+así que cada uno mantiene el suyo: lo que cambies en uno no se ve en el otro.
+Quédate con strix-serve.
 
 Diferencias: gufo-stack no tiene Halogen, ni `doctor`, ni `component`, ni
 perfiles, ni `--port`/`--dry-run`. En `gufo-stack.c` se arregló lo mismo que se

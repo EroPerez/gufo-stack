@@ -40,6 +40,8 @@
 static const char *HERE, *ENV_FILE, *STATE, *MODELS, *UNITS, *EXTRA, *CTXFILE,
                  *CHATFILE, *LANFILE, *ENGINEFILE, *HALOMODEL, *COMPS,
                  *NPUFILE, *PROFILEFILE, *SERVEDFILE, *PORTFILE;
+/* raiz de instalacion (~/.strix-serve) y carpetas por motor */
+static const char *ROOT, *GUFO_DIR, *HALO_DIR;
 static const char *GUFO_IMG = "ghcr.io/gufo-org/toolboxes/gufo-runtime:latest";
 /* --dry-run: destino alternativo de las unidades; NULL = escribir en UNITS */
 static const char *DRY = NULL;
@@ -435,11 +437,9 @@ static void set_halo_model(const char *m) {
 /* directorio de modelos de halogen: se monta en /models y no puede ser de
  * solo lectura porque el primer arranque descarga los pesos ahi */
 static char *halo_dir(void) {
-  const char *home = getenv("HOME");
   const char *hm = getenv("HALOGEN_MODELS");
   if (hm && *hm) return xstrdup(hm);
-  if (!home) die("HOME no esta definido");
-  return xasprintf("%s/halogen-models", home);
+  return xasprintf("%s/models", HALO_DIR);
 }
 
 /* nombre con que halogen publica el modelo en /v1/models: lo descubre `up`
@@ -910,6 +910,24 @@ static char *unit_path(const char *unit) {
   return xasprintf("%s/%s.container", UNITS, unit);
 }
 
+/* configuracion propia de un motor: el archivo `config` de su carpeta, con
+ * lineas KEY=VALUE (# para comentarios). Se inyecta como Environment= en la
+ * unidad, y va despues de lo que fija strix-serve, asi manda el usuario. */
+static void engine_config(Buf *b, const char *engine) {
+  char *path = xasprintf("%s/engines/%s/config", ROOT, engine);
+  char **lines;
+  int n = 0, i;
+  lines = read_lines(path, &n);
+  for (i = 0; i < n; i++) {
+    char *p = lines[i];
+    while (*p == ' ' || *p == '\t') p++;
+    if (!*p || *p == '#' || !strchr(p, '=')) continue;
+    buf_add(b, "Environment=%s\n", p);
+  }
+  free_lines(lines, n);
+  free(path);
+}
+
 /* genera la unidad de una instancia de Gufo; names es NULL-terminado */
 static void gufo_unit(const char *m, const char *unit, int port, long ctx,
                       const char *const *names) {
@@ -968,6 +986,7 @@ static void gufo_unit(const char *m, const char *unit, int port, long ctx,
     "RestartSec=10\n"
     "TimeoutStartSec=600\n",
     m, unit, GUFO_IMG, bind_host(), port, MODELS, args.s);
+  engine_config(&b, "gufo");
   ap = xasprintf("%s/autostart", HERE);
   has_auto = file_exists(ap);
   free(ap);
@@ -1033,6 +1052,7 @@ static void halogen_unit(long ctx_force) {
                           : "decider-0.8b,qwen3-embedding-0.6b,"
                             "qwen3-reranker-0.6b,qwen3guard-gen-0.6b,qwen3.5-2b");
   }
+  engine_config(&b, "halogen");
   buf_add(&b,
     "[Service]\n"
     "Restart=on-failure\n"
@@ -3243,49 +3263,28 @@ static void usage(void) {
 
 int main(int argc, char **argv) {
   const char *cmd = argc > 1 ? argv[1] : "help";
-  const char *env;
+  const char *home = getenv("HOME"), *env;
+  char *gmodels, *hmodels;
 
-  /* aqui vive el binario: STRIX_SERVE_DIR, o la carpeta de argv[0]
-   * (con Cosmopolitan /proc/self/exe apunta al cargador APE, no al binario) */
-  env = getenv("STRIX_SERVE_DIR");
-  if (env && *env) {
-    HERE = env;
-  } else {
-    const char *a0 = argv[0] && *argv[0] ? argv[0] : "strix-serve";
-    char *resolved = NULL;
-    if (strchr(a0, '/')) {
-      resolved = realpath(a0, NULL);
-      if (!resolved)
-        die("no encuentro el binario '%s'; define STRIX_SERVE_DIR con la carpeta del stack", a0);
-    } else { /* lo llaman por el PATH (alias strix-serve) */
-      const char *path = getenv("PATH"), *start;
-      if (!path) die("'%s' no esta en el PATH; define STRIX_SERVE_DIR", a0);
-      start = path;
-      for (;;) {
-        const char *sep = strchr(start, ':');
-        size_t len = sep ? (size_t)(sep - start) : strlen(start);
-        {
-          char cand[4096];
-          if (len == 0) snprintf(cand, sizeof cand, "./%s", a0); /* entrada vacia = cwd */
-          else snprintf(cand, sizeof cand, "%.*s/%s", (int)len, start, a0);
-          if (access(cand, X_OK) == 0) {
-            resolved = realpath(cand, NULL);
-            if (resolved) break;
-          }
-        }
-        if (!sep) break;
-        start = sep + 1;
-      }
-      if (!resolved)
-        die("no encuentro '%s' en el PATH; define STRIX_SERVE_DIR", a0);
-    }
-    {
-      char *slash = strrchr(resolved, '/');
-      if (slash) *slash = 0;
-      else resolved[0] = '.';
-      HERE = xstrdup(resolved);
-    }
-  }
+  if (!home) die("HOME no esta definido");
+  /* Todo vive en una carpeta del home: STRIX_SERVE_HOME o ~/.strix-serve.
+   * Ahi dentro: bin/ (el binario), state/ (estado y secretos) y
+   * engines/<gufo|halogen>/ (modelos y configuracion de cada motor). */
+  env = getenv("STRIX_SERVE_HOME");
+  if (!env || !*env) env = getenv("STRIX_SERVE_DIR"); /* nombre anterior */
+  ROOT = env && *env ? xstrdup(env) : xasprintf("%s/.strix-serve", home);
+  GUFO_DIR = xasprintf("%s/engines/gufo", ROOT);
+  HALO_DIR = xasprintf("%s/engines/halogen", ROOT);
+  HERE = xasprintf("%s/state", ROOT);
+  gmodels = xasprintf("%s/models", GUFO_DIR);
+  hmodels = xasprintf("%s/models", HALO_DIR);
+  mkdir_p(ROOT);
+  mkdir_p(HERE);
+  mkdir_p(GUFO_DIR);
+  mkdir_p(HALO_DIR);
+  mkdir_p(gmodels);
+  mkdir_p(hmodels);
+
   ENV_FILE = xasprintf("%s/.env", HERE);
   STATE = xasprintf("%s/model", HERE);
   EXTRA = xasprintf("%s/extra", HERE);
@@ -3300,10 +3299,8 @@ int main(int argc, char **argv) {
   SERVEDFILE = xasprintf("%s/served", HERE);
   PORTFILE = xasprintf("%s/port", HERE);
   {
-    const char *home = getenv("HOME");
     const char *gm = getenv("GUFO_MODELS");
-    if (!home) die("HOME no esta definido");
-    MODELS = gm && *gm ? gm : xasprintf("%s/gufo/models", home);
+    MODELS = gm && *gm ? xstrdup(gm) : gmodels;
     UNITS = xasprintf("%s/.config/containers/systemd", home);
   }
 
