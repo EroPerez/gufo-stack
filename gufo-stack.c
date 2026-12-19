@@ -477,7 +477,7 @@ static char *envval(const char *key) { /* valor de una variable en .env */
     char *nl = strchr(p, '\n');
     size_t len = nl ? (size_t)(nl - p) : strlen(p);
     if (len > lk + 1 && strncmp(p, key, lk) == 0 && p[lk] == '=')
-      val = xstrdup(p + lk + 1);
+      val = xasprintf("%.*s", (int)(len - lk - 1), p + lk + 1);
     if (!nl) break;
     p = nl + 1;
   }
@@ -1353,8 +1353,14 @@ static void cmd_up(int argc, char **argv) {
     printf("Levantando: %s (la primera vez tarda varios minutos)...\n", b.s);
     free(b.s);
   }
-  run("systemctl --user restart stack-db stack-gufo stack-litellm%s",
-      want_chat ? " stack-webui" : "");
+  {
+    /* si la unit del chat no existe, systemd aborta la cola entera: fuera */
+    char *wu = xasprintf("%s/stack-webui.container", UNITS);
+    int has_web = file_exists(wu);
+    free(wu);
+    run("systemctl --user restart stack-db stack-gufo stack-litellm%s",
+        (want_chat && has_web) ? " stack-webui" : "");
+  }
   if (!wait_url("http://127.0.0.1:8080/ready", 600))
     die("Gufo no arranco: gufo-stack logs gufo");
   /* de uno en uno, para saber cual no cabe */
@@ -1632,7 +1638,9 @@ static void cmd_down(void) {
   }
   free_lines(lines, n);
   run("systemctl --user stop stack-webui >/dev/null 2>&1 || true");
-  run("systemctl --user stop stack-litellm stack-gufo stack-db");
+  run("systemctl --user stop stack-litellm >/dev/null 2>&1 || true");
+  run("systemctl --user stop stack-gufo >/dev/null 2>&1 || true");
+  run("systemctl --user stop stack-db >/dev/null 2>&1 || true");
   printf("Detenido.\n");
   list_running();
 }
