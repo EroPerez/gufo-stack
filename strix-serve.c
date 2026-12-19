@@ -711,12 +711,18 @@ static int is_gufo_model(const char *m) { /* ¿gufo lo registra en installed.jso
   return found;
 }
 
+static char *state_of(const char *container); /* definicion mas abajo */
+
 /* strix-serve gufo <args...>: cualquier comando de gufo (bench, eval,
  * diagnose, chat, prompt, model clean, extension...) con acceso a la GPU.
  * Los dispositivos son los mismos que usan las units del stack. */
 static void cmd_gufo(int argc, char **argv) {
   Buf b;
   int i, rc;
+  /* con halogen arriba no hay GPU para un segundo proceso */
+  if (engine_is_halogen() && strcmp(state_of("stack-gufo"), "activo") == 0)
+    die("halogen esta corriendo y se queda con la GPU; no puede haber un\n"
+        "segundo proceso. Paralo con: strix-serve down");
   buf_init(&b);
   buf_add(&b, "podman run --rm -i %s--device /dev/kfd --device /dev/dri "
               "--group-add keep-groups --ulimit memlock=-1:-1 "
